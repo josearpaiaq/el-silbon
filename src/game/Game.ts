@@ -9,7 +9,7 @@ import { COUNTING_SECONDS, SoundFx } from "./SoundFx";
 import { WhistleAudio } from "./WhistleAudio";
 import { onSettings } from "../settings";
 import { NIGHT_COUNT, nightConfig } from "./nights";
-import { FIRES_FOR_CHAPEL, type House, type PlaceId, WORLD_LIMIT, World } from "./World";
+import { type Campfire, FIRES_FOR_CHAPEL, type House, type PlaceId, WORLD_LIMIT, World } from "./World";
 
 const WALK_SPEED = 4; // meters per second
 const RUN_SPEED = 6.5;
@@ -161,6 +161,11 @@ export class Game {
   // Hiding
   private minimap = document.createElement("canvas");
   private showMinimap = true;
+  /** Seconds left of the current look at the minimap, and until it can be opened again. */
+  private mapLeft = 0;
+  private mapCooldown = 0;
+  /** Campfires lit at least once tonight: they count for the chapel even after they burn out. */
+  private firesThisNight = new Set<Campfire>();
   private hiddenIn: House | null = null;
   private hiddenTime = 0;
   private hideCooldown = 0;
@@ -252,6 +257,10 @@ export class Game {
     this.scare = null;
     this.lastFragment = null;
     this.reading = null;
+    this.showMinimap = true; // a first look to get your bearings
+    this.mapLeft = nightConfig(this.night).mapSeconds;
+    this.mapCooldown = 0;
+    this.firesThisNight.clear();
     this.nightProgress = 0;
     this.survivedSeconds = 0;
     this.stamina = 1;
@@ -337,6 +346,11 @@ export class Game {
 
     if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
     if (this.reading && (this.reading.timeLeft -= delta) <= 0) this.reading = null;
+    for (const fire of this.world.campfires) {
+      if (fire.burn(delta) && fire.position.distanceTo(this.camera.position) < 20) this.say(t("msg.fireOut"), 5);
+    }
+    if (this.showMinimap && (this.mapLeft -= delta) <= 0) this.closeMap();
+    else if (!this.showMinimap) this.mapCooldown = Math.max(0, this.mapCooldown - delta);
   }
 
   private move(delta: number): PlayerNoise {
@@ -496,9 +510,13 @@ export class Game {
           if (this.inventory.matches === 0) return this.say(t("msg.needMatches"));
           if (this.inventory.kerosene === 0) return this.say(t("msg.needKerosene"));
           this.inventory.kerosene--;
-          fire.ignite();
-          const lit = this.world.campfires.filter((f) => f.lit).length;
-          if (lit === FIRES_FOR_CHAPEL) {
+          fire.ignite(nightConfig(this.night).fireSeconds);
+          const relit = this.firesThisNight.has(fire);
+          this.firesThisNight.add(fire);
+          const lit = this.firesThisNight.size;
+          if (relit) {
+            this.say(t("msg.fireRelit"));
+          } else if (lit === FIRES_FOR_CHAPEL) {
             this.world.lightChapel();
             this.say(t("msg.chapelLit"), 5);
           } else if (lit < FIRES_FOR_CHAPEL) {
@@ -562,6 +580,19 @@ export class Game {
     this.reading = { index, timeLeft: Math.max(8, words / 3 + 3) };
   }
 
+  /** M: a short look at the map; after it closes you have to wait before the next one. */
+  private toggleMap() {
+    if (this.showMinimap) return this.closeMap();
+    if (this.mapCooldown > 0) return this.say(t("msg.mapCooldown", { s: Math.ceil(this.mapCooldown) }));
+    this.showMinimap = true;
+    this.mapLeft = nightConfig(this.night).mapSeconds;
+  }
+
+  private closeMap() {
+    this.showMinimap = false;
+    this.mapCooldown = nightConfig(this.night).mapCooldown;
+  }
+
   /** Pauses the night and shows the legend (L). */
   private openLegend() {
     this.callbacks.onOpenLegend(this.lastFragment);
@@ -622,7 +653,7 @@ export class Game {
     this.sound.stopCounting();
     const fragments = this.fragmentsThisNight.size;
     const allFragments = fragments === FRAGMENT_COUNT;
-    const fires = this.world.campfires.filter((f) => f.lit).length;
+    const fires = this.firesThisNight.size;
     const score = Math.round(
       (Math.round(this.survivedSeconds) +
         fragments * 100 +
@@ -703,7 +734,7 @@ export class Game {
   /** What the player should do next (always visible in the HUD). */
   private objective(): string {
     if (this.world.chapelLit) return t("obj.dawn");
-    const lit = this.world.campfires.filter((f) => f.lit).length;
+    const lit = this.firesThisNight.size;
     const next = this.inventory.kerosene > 0 ? t("obj.goToFire") : t("obj.findKerosene");
     return `${t("obj.fires", { lit })} · ${next}`;
   }
@@ -790,6 +821,14 @@ export class Game {
     ctx.fillStyle = "#5ac8e0";
     ctx.fill();
     ctx.restore();
+
+    // Time left of this look: a ring around the edge that shrinks (red when about to close).
+    const left = this.mapLeft / nightConfig(this.night).mapSeconds;
+    ctx.beginPath();
+    ctx.arc(radius, radius, radius - 2.5, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2);
+    ctx.strokeStyle = this.mapLeft < 3 ? "#e0503a" : "rgba(232, 226, 208, 0.75)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
   }
 
   /** Throttled HUD updates (React does not need 60 updates per second). */
@@ -806,7 +845,7 @@ export class Game {
       inventory: { ...this.inventory },
       fragments: this.fragmentsThisNight.size,
       night: this.night,
-      firesLit: this.world.campfires.filter((f) => f.lit).length,
+      firesLit: this.firesThisNight.size,
       prompt: this.alive ? (this.currentAction()?.label ?? null) : null,
       message: this.message,
       hidden: !!this.hiddenIn,
@@ -839,7 +878,7 @@ export class Game {
       else this.say(t("msg.noBatteryShort"));
     }
     if (e.code === "KeyQ") this.useChaparro();
-    if (e.code === "KeyM") this.showMinimap = !this.showMinimap;
+    if (e.code === "KeyM") this.toggleMap();
     if (e.code === "KeyL") this.openLegend();
     if (e.code === "KeyV") {
       this.thirdPerson = !this.thirdPerson;

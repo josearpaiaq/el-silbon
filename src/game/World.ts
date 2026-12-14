@@ -49,6 +49,9 @@ interface Box {
 
 export class Campfire {
   lit = false;
+  /** Seconds of fuel left, and how much it was lit with (the flame dies down in the last quarter). */
+  private burnLeft = 0;
+  private burnTotal = 1;
   readonly group = new THREE.Group();
   private light = new THREE.PointLight(0xff8a3a, 0, 22, 1.6);
   private flame: THREE.Mesh;
@@ -96,8 +99,9 @@ export class Campfire {
     this.group.add(this.flame, this.light, this.ring, this.embers);
   }
 
-  ignite() {
+  ignite(seconds: number) {
     this.lit = true;
+    this.burnLeft = this.burnTotal = seconds;
     this.flame.visible = true;
     this.ring.visible = true;
     this.embers.visible = false;
@@ -111,11 +115,22 @@ export class Campfire {
     this.light.intensity = 0;
   }
 
+  /** Burns fuel; returns true when the fire has just gone out. */
+  burn(delta: number) {
+    if (!this.lit) return false;
+    this.burnLeft -= delta;
+    if (this.burnLeft > 0) return false;
+    this.extinguish();
+    return true;
+  }
+
   update(time: number) {
     if (!this.lit) return;
+    const strength = Math.min(1, this.burnLeft / (this.burnTotal * 0.25)); // 1 until the last quarter
     const flicker = 0.85 + Math.sin(time * 13) * 0.08 + Math.sin(time * 7.3) * 0.07;
-    this.light.intensity = 25 * flicker;
-    this.flame.scale.set(1, flicker * 1.1, 1);
+    this.light.intensity = 25 * flicker * (0.25 + 0.75 * strength);
+    this.flame.scale.set(0.5 + 0.5 * strength, flicker * 1.1 * (0.3 + 0.7 * strength), 0.5 + 0.5 * strength);
+    (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.22 * strength;
   }
 }
 
