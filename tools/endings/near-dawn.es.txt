@@ -1,0 +1,1 @@
+Faltaba tan poco. <break time="0.7s" /> El cielo ya empezaba a clarear detrás de las palmas. <break time="1.2s" /> Ya casi se oían los gallos. <break time="0.7s" /> Ya casi era de día. <break time="1.2s" /> Pero el Silbón también sabe contar las horas... <break time="0.7s" /> y las últimas son las suyas. <break time="1.2s" /> Casi lo lograste.

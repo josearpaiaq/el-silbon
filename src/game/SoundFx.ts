@@ -125,7 +125,7 @@ export class SoundFx {
     this.counting = new Audio(`/audio/endings/counting.${getLang()}.mp3`);
     this.counting.volume = this.volume;
     void this.counting.play().catch(() => {});
-    return COUNTING_SECONDS;
+    return COUNTING_SECONDS[getLang()];
   }
 
   stopCounting() {
@@ -183,7 +183,7 @@ function synthBark(ctx: AudioContext, out: AudioNode, t: number, pitch: number) 
 }
 
 /** How long the player has to leave the house once the counting starts. */
-export const COUNTING_SECONDS = 14; // voice reaches "siete" / "seven"
+const COUNTING_SECONDS = { es: 15.5, en: 12 }; // when the voice says "siete" / "seven"
 
 function distortionCurve() {
   const curve = new Float32Array(1024);

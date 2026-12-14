@@ -5,7 +5,7 @@ import { FRAGMENT_COUNT, fragments } from "./content/fragments";
 import { type ItemKind, Items, type Pickup } from "./Items";
 import { PostFx } from "./PostFx";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
-import { COUNTING_SECONDS, SoundFx } from "./SoundFx";
+import { SoundFx } from "./SoundFx";
 import { WhistleAudio } from "./WhistleAudio";
 import { onSettings } from "../settings";
 import { NIGHT_COUNT, nightConfig } from "./nights";
@@ -444,7 +444,7 @@ export class Game {
     } else if (this.hiddenTime > HIDE_SAFE_SECONDS) {
       // The legend: he drops his sack at the door and counts the bones.
       this.countingLeft = this.sound.startCounting();
-      this.say(t("msg.counting"), COUNTING_SECONDS);
+      this.say(t("msg.counting"), this.countingLeft);
     }
   }
 

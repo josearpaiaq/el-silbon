@@ -183,7 +183,6 @@ function App() {
         <Intro
           key={introNight}
           lines={introNight === 1 ? STORY_LINES : NIGHT_CARDS[introNight]}
-          voiced={introNight === 1}
           onDone={() => startNight(introNight)}
         />
       )}

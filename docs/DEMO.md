@@ -11,7 +11,7 @@
 | **1:15–1:35** | Entrar a una casa (E) y esperar a que empiece el conteo; salir corriendo | "Esconderte en una casa funciona... un rato. Si te quedas mucho, deja su saco en la puerta y empieza a contar los huesos." |
 | **1:35–2:00** | Dejarse atrapar → pantalla final con narración y la leyenda escribiéndose | "Cuando mueres pasa lo mejor: una narración según cómo caíste, y Amazon Bedrock escribe tu leyenda personal con lo que pasó en tu partida. Cada muerte es una historia distinta." |
 | **2:00–2:15** | Menú → Libro de los Muertos (🔊 Escuchar) y Ranking | "Si inicias sesión, tu leyenda queda en el Libro de los Muertos que leen todos los jugadores, y tu puntaje entra al ranking global." |
-| **2:15–2:30** | Diagrama de arquitectura del README; cambiar a EN en el menú | "Todo corre en AWS con Amplify: Cognito, AppSync, DynamoDB, Lambda y Bedrock, con voces pre-generadas en Polly para que cada partida cueste una décima de centavo. Y está en español e inglés, para que el folclor venezolano llegue a todo el mundo." |
+| **2:15–2:30** | Diagrama de arquitectura del README; cambiar a EN en el menú | "Todo corre en AWS con Amplify: Cognito, AppSync, DynamoDB, Lambda y Bedrock, con voces pre-generadas una sola vez con ElevenLabs para que cada partida cueste una décima de centavo. Y está en español e inglés, para que el folclor venezolano llegue a todo el mundo." |
 
 ## Antes de grabar
 - [ ] Juega una noche completa para que el reloj y los objetos se vean naturales.

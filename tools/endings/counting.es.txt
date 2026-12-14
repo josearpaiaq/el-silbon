@@ -1,0 +1,1 @@
+uno... <break time="0.9s" /> dos... <break time="0.9s" /> tres... <break time="0.9s" /> cuatro... <break time="0.9s" /> cinco... <break time="0.9s" /> seis... <break time="0.9s" /> siete.

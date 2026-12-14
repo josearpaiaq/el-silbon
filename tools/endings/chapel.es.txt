@@ -1,0 +1,1 @@
+Llegaste hasta la capilla. <break time="0.7s" /> Casi podías tocar sus paredes blancas. <break time="1.2s" /> Pero las velas seguían apagadas, <break time="0.7s" /> y la oscuridad no respeta lo que no está encendido. <break time="1.2s" /> Dicen que esa madrugada la campana sonó sola. <break time="0.7s" /> Una vez por cada nota del silbido.

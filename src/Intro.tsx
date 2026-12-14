@@ -5,13 +5,13 @@ import { getSettings } from "./settings";
 const FADE_MS = 900;
 
 /** Narration for a line, if it was generated (tools/generate-voices.mjs). */
-const voiceUrl = (i: number) => `/audio/intro/${i + 1}.${getLang()}.mp3`;
+const voiceUrl = (key: Key) => `/audio/voice/${key}.${getLang()}.mp3`;
 
 /**
- * Lines of text over black, one at a time (story intro, or a night's title card). Narrated when
- * `voiced` and the voice files exist. It ends on a click, because only a click can capture the mouse.
+ * Lines of text over black, one at a time (story intro, or a night's title card), narrated when the
+ * voice files exist. It ends on a click, because only a click can capture the mouse.
  */
-export function Intro({ lines, voiced = false, onDone }: { lines: readonly Key[]; voiced?: boolean; onDone: () => void }) {
+export function Intro({ lines, onDone }: { lines: readonly Key[]; onDone: () => void }) {
   const [line, setLine] = useState(0);
   const [visible, setVisible] = useState(false);
   const finished = line >= lines.length;
@@ -32,7 +32,7 @@ export function Intro({ lines, voiced = false, onDone }: { lines: readonly Key[]
     const timers: number[] = [];
     const later = (fn: () => void, ms: number) => timers.push(window.setTimeout(() => !cancelled && fn(), ms));
     const readingMs = Math.max(3500, t(lines[line]).length * 60);
-    const voice = new Audio(voiced ? voiceUrl(line) : undefined);
+    const voice = new Audio(voiceUrl(lines[line]));
     voice.volume = getSettings().volume;
 
     const show = (holdMs: number) => {
@@ -51,14 +51,14 @@ export function Intro({ lines, voiced = false, onDone }: { lines: readonly Key[]
       start(Math.max(readingMs * 0.6, voice.duration * 1000 + 600));
     });
     voice.addEventListener("error", () => start(readingMs)); // no voice file: text only
-    later(() => start(readingMs), voiced ? 1500 : 0); // slow network: don't wait for the voice
+    later(() => start(readingMs), 1500); // slow network: don't wait for the voice
 
     return () => {
       cancelled = true;
       timers.forEach(clearTimeout);
       voice.pause();
     };
-  }, [line, finished, lines, voiced]);
+  }, [line, finished, lines]);
 
   // Esc skips to the "click to begin" prompt (Esc cannot capture the mouse itself).
   useEffect(() => {
