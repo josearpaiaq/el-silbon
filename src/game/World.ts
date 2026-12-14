@@ -106,6 +106,8 @@ const DOG_ALERT_DISTANCE = 24; // the dog starts barking when El Silbón is this
 export class House {
   /** Point in front of the door (where the player stands to hide / reappears). */
   readonly door: THREE.Vector3;
+  /** Closed door; hidden while the player is inside so they can watch the doorway. */
+  doorMesh: THREE.Object3D | null = null;
   dogStamina = DOG_BARK_SECONDS;
   barking = false;
   dog: THREE.Object3D | null = null;
@@ -179,6 +181,7 @@ export class World {
     this.chapelLight.intensity = 0;
     this.chapelWindows.color.set(0x0a0806);
     this.houses.forEach((h) => {
+      if (h.doorMesh) h.doorMesh.visible = true;
       h.dogStamina = DOG_BARK_SECONDS;
       h.barking = false;
     });
@@ -458,7 +461,15 @@ export class World {
       return mesh;
     };
 
-    add(new THREE.Mesh(new THREE.BoxGeometry(5, 2.6, 5), wall), 0, 1.3, 0);
+    // Four thin walls; the front one has a real doorway (1.1 m wide, 2 m tall).
+    const T = 0.15;
+    add(new THREE.Mesh(new THREE.BoxGeometry(5, 2.6, T), wall), 0, 1.3, -2.5 + T / 2);
+    for (const side of [-1, 1]) {
+      add(new THREE.Mesh(new THREE.BoxGeometry(T, 2.6, 5), wall), (2.5 - T / 2) * side, 1.3, 0);
+      add(new THREE.Mesh(new THREE.BoxGeometry(1.95, 2.6, T), wall), 1.525 * side, 1.3, 2.5 - T / 2);
+    }
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.6, T), wall), 0, 2.3, 2.5 - T / 2);
+    add(new THREE.Mesh(new THREE.BoxGeometry(5, T, 5), wall), 0, 2.6, 0); // ceiling
     for (const [x, z] of [[-2.5, -2.5], [2.5, -2.5], [-2.5, 2.5], [2.5, 2.5]]) {
       add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.7, 0.18), wood), x, 1.35, z); // corner posts
     }
@@ -475,8 +486,20 @@ export class World {
     }
     // Porch: posts holding the roof overhang over the door.
     for (const x of [-2.2, 2.2]) add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.5, 5), wood), x, 1.25, 4.3);
-    add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.15, 0.1), wood), 0, 1.07, 2.5); // door frame
-    add(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2), dark), 0, 1, 2.56);
+    // Door frame (two jambs and a lintel) around a real opening in the front wall.
+    for (const x of [-0.6, 0.6]) add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.15, 0.14), wood), x, 1.07, 2.5);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.14), wood), 0, 2.1, 2.5);
+    h.doorMesh = add(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2), dark), 0, 1, 2.56);
+    // Dark interior: dirt floor and a hammock hanging across the room.
+    add(new THREE.Mesh(new THREE.PlaneGeometry(4.9, 4.9), new THREE.MeshLambertMaterial({ color: 0x2a2018 })), 0, 0.31, 0)
+      .rotation.x = -Math.PI / 2;
+    const hammock = add(
+      new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 3.2, 8, 1, true, 0, Math.PI), new THREE.MeshLambertMaterial({ color: 0x6a3a2a, side: THREE.DoubleSide })),
+      -1.6,
+      1.1,
+      -0.2,
+    );
+    hammock.rotation.set(Math.PI / 2, 0, Math.PI); // hangs along the left wall
     add(new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.7), dark), 2.51, 1.5, 0).rotation.y = Math.PI / 2; // window
     add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.8, 0.45), wood), 2.55, 1.5, 0.6).rotation.y = 0.5; // open shutter
     this.scene.add(house);

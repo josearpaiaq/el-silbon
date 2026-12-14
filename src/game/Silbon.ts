@@ -15,7 +15,9 @@ const HEARING_RADIUS_CROUCH = 6;
 const FLASHLIGHT_SIGHT = 32; // sees the flashlight beam this far
 const CHASE_DISTANCE = 16;
 const LOSE_DISTANCE = 40;
-const REPOSITION_DISTANCE = 70; // too far away: reappears closer to the player
+const FAR_DISTANCE = 70; // too far away: he glides back toward the player (never teleports)
+const FAR_SPEED = 9; // faster than running, so he always comes back
+const WANDER_AROUND_PLAYER = 40; // wanders near where he last sensed the player
 export const CATCH_DISTANCE = 1.4;
 
 export type PlayerNoise = "crouch" | "walk" | "run" | "still";
@@ -38,6 +40,7 @@ export class Silbon {
   state: SilbonState = "dormant";
   private target = new THREE.Vector3();
   private lastKnownPlayer = new THREE.Vector3();
+  private lastPlayer = new THREE.Vector3();
   private dormantTime = 0;
 
   constructor(private worldLimit: number) {
@@ -46,6 +49,7 @@ export class Silbon {
 
   /** Places him far from the player and keeps him dormant for a few seconds. */
   reset(player: THREE.Vector3, dormantSeconds = 10) {
+    this.lastPlayer.copy(player);
     this.placeAround(player, 55);
     this.freeze(dormantSeconds);
     this.mouth.visible = false;
@@ -128,11 +132,7 @@ export class Silbon {
       this.lastKnownPlayer.copy(player);
     }
 
-    if (distance > REPOSITION_DISTANCE && !playerSafe) {
-      // Keeps the pressure on: he "appears" again somewhere around you.
-      this.placeAround(player, 45);
-      this.state = "wander";
-    }
+    this.lastPlayer.copy(player);
 
     const goal =
       this.state === "chase" ? player
@@ -147,7 +147,9 @@ export class Silbon {
     }
 
     toGoal.normalize();
-    this.mesh.position.addScaledVector(toGoal, SPEED[this.state] * ctx.speedMultiplier * delta);
+    // Far away he glides back quickly, but always walking: he never pops up out of nowhere.
+    const speed = distance > FAR_DISTANCE && !playerSafe ? FAR_SPEED : SPEED[this.state];
+    this.mesh.position.addScaledVector(toGoal, speed * ctx.speedMultiplier * delta);
     this.keepOutOf(ctx.safeZones);
     this.mesh.rotation.y = Math.atan2(toGoal.x, toGoal.z);
     // Subtle floating sway, more agitated while chasing.
@@ -185,9 +187,16 @@ export class Silbon {
     this.mesh.position.z = THREE.MathUtils.clamp(this.mesh.position.z, -limit, limit);
   }
 
+  /** Wanders around the area where the player is, not across the whole map. */
   private pickWanderTarget() {
     const limit = this.worldLimit - 5;
-    this.target.set((Math.random() * 2 - 1) * limit, 0, (Math.random() * 2 - 1) * limit);
+    const angle = Math.random() * Math.PI * 2;
+    const r = Math.random() * WANDER_AROUND_PLAYER;
+    this.target.set(
+      THREE.MathUtils.clamp(this.lastPlayer.x + Math.cos(angle) * r, -limit, limit),
+      0,
+      THREE.MathUtils.clamp(this.lastPlayer.z + Math.sin(angle) * r, -limit, limit),
+    );
   }
 }
 

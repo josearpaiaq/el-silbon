@@ -419,7 +419,7 @@ button.link {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at center, transparent 30%, rgba(0, 0, 0, 0.92) 75%);
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, 0.8) 90%);
 }
 
 .vignette.counting {

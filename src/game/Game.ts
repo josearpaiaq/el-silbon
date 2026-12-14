@@ -115,6 +115,8 @@ export class Game {
   private whistle = new WhistleAudio();
   private sound = new SoundFx();
   private flashlight = new THREE.SpotLight(0xfff1d0, 0, 38, 0.45, 0.5, 1.2);
+  /** A candle inside the house you hide in (one shared light, moved from house to house). */
+  private candle = new THREE.PointLight(0xffa860, 0, 7, 1.5);
 
   // Night state
   private alive = true;
@@ -156,7 +158,7 @@ export class Game {
 
     this.world = new World(this.scene);
     this.items = new Items(this.scene, this.world);
-    this.scene.add(this.silbon.mesh, this.body);
+    this.scene.add(this.silbon.mesh, this.body, this.candle);
     this.body.visible = false;
 
     // Flashlight attached to the head camera.
@@ -218,6 +220,7 @@ export class Game {
     this.fragmentsThisNight.clear();
     this.say(t("msg.intro"), 9);
     this.hiddenIn = null;
+    this.candle.intensity = 0;
     this.hiddenTime = 0;
     this.hideCooldown = 0;
     this.countingLeft = 0;
@@ -366,12 +369,19 @@ export class Game {
     this.hiddenIn = house;
     this.hiddenTime = 0;
     this.setFlashlight(false);
-    this.camera.position.set(house.position.x, EYE_HEIGHT, house.position.z);
+    // Crouched in the back corner of the room, watching the open doorway.
+    this.camera.position.set(house.position.x + 0.8, EYE_HEIGHT - 0.4, house.position.z - 1.5);
+    this.camera.lookAt(house.door.x, 1.0, house.door.z + 6);
+    if (house.doorMesh) house.doorMesh.visible = false;
+    this.candle.position.set(house.position.x - 1.6, 0.9, house.position.z - 1.6);
+    this.candle.intensity = 4;
     this.say(t("msg.hidden"));
   }
 
   private leaveHouse() {
     const house = this.hiddenIn!;
+    if (house.doorMesh) house.doorMesh.visible = true;
+    this.candle.intensity = 0;
     const wasCounting = this.countingLeft > 0;
     this.hiddenIn = null;
     this.countingLeft = 0;
@@ -582,7 +592,7 @@ export class Game {
   // ---------------------------------------------------------------- rendering
 
   private render(time: number) {
-    if (!this.thirdPerson || this.scare) {
+    if (!this.thirdPerson || this.scare || this.hiddenIn) {
       this.body.visible = false;
       this.postFx.render(this.camera, time);
       return;
