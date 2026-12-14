@@ -110,7 +110,7 @@ La pantalla de muerte combina dos capas:
 
 **2. Tu leyenda personal, escrita en vivo (Bedrock)**
 - El cliente envía las estadísticas de la partida: hora del reloj, lugar, objetos, distancia, fragmentos e idioma.
-- Una **Lambda** llama a **Bedrock** (modelo rápido) con un prompt de "cuentacuentos llanero": unas 100 palabras en 2ª persona.
+- Una **Lambda** llama a **Bedrock** (Amazon Nova 2 Lite, con Nova Pro de respaldo) con un prompt de "cuentacuentos llanero": unas 100 palabras en 2ª persona.
 - El texto aparece letra por letra **mientras suena** la narración pre-grabada.
 - Si el jugador está autenticado, se guarda en el **Libro de los Muertos** (DynamoDB).
 

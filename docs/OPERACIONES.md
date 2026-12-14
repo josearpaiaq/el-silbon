@@ -117,7 +117,9 @@ aws resourcegroupstaggingapi get-resources --tag-filters Key=created-by,Values=a
 aws amplify list-jobs --app-id "$APP_ID" --branch-name main \
   --query 'jobSummaries[0:5].[jobId,status,startTime]' --output table
 
-# Logs en vivo de una Lambda (cuando exista generateLegend)
+# Logs en vivo de la Lambda que escribe las leyendas
+# (si hay sandbox y producción salen dos nombres: copia el que quieras)
+aws lambda list-functions --query "Functions[?contains(FunctionName,'generatelegend')].FunctionName" --output text
 aws logs tail /aws/lambda/<nombre-de-la-funcion> --follow
 
 # ¿Cuánto llevo gastado este mes? (Cost Explorer tiene ~24 h de retraso)
