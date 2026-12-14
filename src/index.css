@@ -544,3 +544,36 @@ button.link {
   border-radius: 50%;
   pointer-events: none;
 }
+
+/* Sign-in fields: always readable light text on the dark form (also with browser autofill). */
+.panel-body [data-amplify-authenticator] input {
+  color: #e8e2d0 !important;
+  -webkit-text-fill-color: #e8e2d0;
+  background-color: #0f0c09 !important;
+  border-color: rgba(232, 226, 208, 0.3) !important;
+  caret-color: #e8e2d0;
+}
+
+.panel-body [data-amplify-authenticator] input::placeholder {
+  color: #7d7565;
+  -webkit-text-fill-color: #7d7565;
+}
+
+.panel-body [data-amplify-authenticator] input::selection {
+  background: rgba(232, 226, 208, 0.35);
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+}
+
+.panel-body [data-amplify-authenticator] input:-webkit-autofill,
+.panel-body [data-amplify-authenticator] input:-webkit-autofill:hover,
+.panel-body [data-amplify-authenticator] input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #e8e2d0;
+  box-shadow: 0 0 0 1000px #0f0c09 inset !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+.panel-body [data-amplify-authenticator] input:focus {
+  border-color: #e8e2d0 !important;
+  box-shadow: 0 0 0 1px #e8e2d0 !important;
+}
