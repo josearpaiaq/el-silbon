@@ -44,7 +44,7 @@ Hay varios juegos indie sobre el Silbón. Todos son descargables para Windows y 
 
 **Lo que nos hace distintos:**
 1. **Corre en el navegador** y no hay que instalar nada. Cualquiera lo prueba con un enlace.
-2. **Tu muerte se vuelve leyenda**: Bedrock escribe un relato único con los datos de tu partida (dónde moriste, qué llevabas, cuánto aguantaste) y Polly lo narra con voz.
+2. **Tu muerte se vuelve leyenda**: Bedrock escribe un relato único con los datos de tu partida (dónde moriste, qué llevabas, cuánto aguantaste) y una voz pre-grabada (ElevenLabs) narra el final.
 3. **El "Libro de los Muertos"**: un muro global donde se leen y escuchan las leyendas de otros jugadores. Es social, asíncrono y aprovecha la base de datos de forma natural.
 4. **Reglas de la leyenda real como mecánicas**: perros, ají, el saco de huesos y el conteo en la puerta. Lo que aprendes del folclor te salva la vida, y eso lo hace educativo sin decirlo.
 5. **Bilingüe (ES/EN)** desde el día 1, para el público global.
@@ -103,9 +103,9 @@ Si te escondes demasiado tiempo en una casa, oyes el saco caer en la puerta y **
 
 La pantalla de muerte combina dos capas:
 
-**1. Narración tenebrosa pre-grabada (Polly, una sola vez y fuera del juego)**
+**1. Narración tenebrosa pre-grabada (ElevenLabs, una sola vez y fuera del juego)**
 - Hay ~6 finales según **cómo** moriste (en el llano abierto, durante el conteo en la puerta, por recoger un hueso, cerca de la capilla, sin linterna, casi al amanecer), cada uno en ES y EN.
-- Se generan con `tools/generate-endings.sh`: voz **estándar** de Polly con susurro y tono grave (SSML), más eco y filtro con ffmpeg.
+- Se generan con `tools/generate-voices.mjs endings` a partir de los guiones en `tools/endings/*.txt`: voz de ElevenLabs, más eco y el ambiente del llano mezclados con ffmpeg. (La primera versión usaba Polly con SSML; se cambió por calidad.)
 - Quedan como MP3 estáticos en `public/audio/endings/`, así que no hay costo en ejecución.
 
 **2. Tu leyenda personal, escrita en vivo (Bedrock)**
@@ -130,7 +130,7 @@ Navegador (Vite + Three.js)
    │     └─ Legend    → Libro de los Muertos (texto, audioKey, idioma, fecha)
    ├─ Lambda (Amplify Function) "generateLegend"
    │     └─ Bedrock  → texto personalizado de la leyenda
-   └─ /audio/endings/*.mp3 ......... narraciones pre-grabadas (Polly, generadas una sola vez)
+   └─ /audio/endings/*.mp3 ......... narraciones pre-grabadas (ElevenLabs, generadas una sola vez)
 ```
 
 **Stack del cliente:** Vite + TypeScript + Three.js. Las mallas low-poly se generan por código (primitivas) para no depender de assets externos, y los sonidos son libres (CC0) o se sintetizan con Web Audio.

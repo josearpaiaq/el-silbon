@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { FRAGMENT_COUNT } from "./game/content/fragments";
 import type { RunStats } from "./game/Game";
+import { NIGHT_COUNT } from "./game/nights";
 import { endingAudioUrl, pickEnding } from "./game/endings";
 import { t } from "./i18n";
 import { requestLegend } from "./legend";
 import type { Player } from "./player";
 import { saveNight } from "./records";
+import { getSettings } from "./settings";
 
 const TYPE_MS = 35; // typewriter speed
 
@@ -14,13 +16,14 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 interface Props {
   stats: RunStats;
   player: Player | null;
-  onRetry: () => void;
+  /** Died: retry the night. Survived: next night, or a new game after the last one. */
+  onContinue: () => void;
   onMenu: () => void;
   onRequestLogin: () => void;
 }
 
 /** End-of-night screen: pre-recorded narration + the personal legend written by Bedrock. */
-export function EndScreen({ stats, player, onRetry, onMenu, onRequestLogin }: Props) {
+export function EndScreen({ stats, player, onContinue, onMenu, onRequestLogin }: Props) {
   const ending = useMemo(() => pickEnding(stats), [stats]);
   const [legend, setLegend] = useState<string | null>(null);
   const [shown, setShown] = useState(0);
@@ -29,6 +32,7 @@ export function EndScreen({ stats, player, onRetry, onMenu, onRequestLogin }: Pr
   // Narration + legend request, once per night.
   useEffect(() => {
     const audio = new Audio(endingAudioUrl(ending));
+    audio.volume = getSettings().volume;
     audio.play().catch(() => {}); // autoplay can be blocked; the text still works
     let cancelled = false;
     requestLegend(stats, player?.alias).then((text) => !cancelled && setLegend(text));
@@ -63,7 +67,11 @@ export function EndScreen({ stats, player, onRetry, onMenu, onRequestLogin }: Pr
     <div className={`overlay end ${stats.won ? "won" : "dead"}`}>
       <h1>{stats.won ? t("end.won") : t("end.dead")}</h1>
       <p className="hint">
-        {stats.won ? t("end.survived") : t("end.at", { clock: stats.clock, place: t(`place.${stats.place}`) })}
+        {stats.won
+          ? stats.night < NIGHT_COUNT
+            ? t("end.wonNight", { n: stats.night, total: NIGHT_COUNT })
+            : t("end.wonAll")
+          : t("end.at", { clock: stats.clock, place: t(`place.${stats.place}`) })}
         {" · "}
         {t("end.score")}: {stats.score} · {t("end.fragments")}: {stats.fragments}/{FRAGMENT_COUNT}
       </p>
@@ -81,7 +89,13 @@ export function EndScreen({ stats, player, onRetry, onMenu, onRequestLogin }: Pr
         {save === "error" && t("end.saveError")}
       </p>
       <div className="actions">
-        <button onClick={onRetry}>{t("end.retry")}</button>
+        <button className={stats.won ? "primary" : ""} onClick={onContinue}>
+          {!stats.won
+            ? t("end.retryNight", { n: stats.night })
+            : stats.night < NIGHT_COUNT
+              ? t("end.nextNight")
+              : t("end.newCampaign")}
+        </button>
         <button onClick={onMenu}>{t("end.menu")}</button>
       </div>
     </div>

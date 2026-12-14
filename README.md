@@ -37,7 +37,7 @@ Es de noche en los llanos de Venezuela. Tienes que sobrevivir hasta las 6:00 mie
 **Lo que viene:** el juego está pensado como una antología de leyendas latinoamericanas (La Sayona, La Llorona, La Bola de Fuego…), con una noche por leyenda. Ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ### Controles
-Los objetos se recogen solos al pasar sobre ellos, salvo los huesos, que se recogen con `E`. `WASD` moverse · `Shift` correr · `C` agacharse · `E` encender fogatas / recoger huesos / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `M` mapa · `Espacio` (mantener) mirar atrás · `Esc` / `P` pausa (`P` o `Enter` para continuar) (muestra controles y objetos)
+Los objetos se recogen solos al pasar sobre ellos, salvo los huesos, que se recogen con `E`. `WASD` moverse · `Shift` correr · `C` agacharse · `E` encender fogatas / recoger huesos / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `M` mapa · `L` leer la leyenda (pausa) · `Espacio` (mantener) mirar atrás · `Esc` / `P` pausa (`P` o `Enter` para continuar) (muestra controles y objetos)
 
 ---
 
@@ -46,7 +46,7 @@ Los objetos se recogen solos al pasar sobre ellos, salvo los huesos, que se reco
 ```
                  ┌────────────────────── Amplify Hosting (CI/CD desde GitHub) ──────────────────────┐
 Navegador        │                                                                                   │
-(React + Three.js) ──► CloudFront ──► juego estático + 18 narraciones MP3 pre-generadas con Polly    │
+(React + Three.js) ──► CloudFront ──► juego estático + voces y efectos MP3 pre-generados (ElevenLabs)│
    │             └───────────────────────────────────────────────────────────────────────────────────┘
    │
    ├─► Amazon Cognito ─────── cuentas (email + contraseña) e invitados (identity pool)
@@ -65,10 +65,10 @@ Navegador        │                                                            
 | **AWS AppSync** | API GraphQL con reglas por usuario: invitados leen, dueños escriben |
 | **Amazon DynamoDB** | Ranking y Libro de los Muertos, consultados por índices secundarios |
 | **Amazon Cognito** | Registro e inicio de sesión; acceso de invitado sin cuenta |
-| **Amazon Polly** | Narraciones y la voz que cuenta los huesos, **generadas una sola vez** (sin costo en ejecución) |
 
 **Decisiones de diseño:**
-- **Costo:** se paga solo por uso, ~0,1 ¢ por partida. La voz se pre-graba para no pagar Polly en cada muerte. Detalle en [docs/COSTOS.md](docs/COSTOS.md).
+- **Costo:** se paga solo por uso, ~0,1 ¢ por partida. Las voces se pre-graban una sola vez, así que no hay costo de voz en ejecución. Detalle en [docs/COSTOS.md](docs/COSTOS.md).
+- **Voces:** la primera versión narraba con **Amazon Polly** (voces estándar con susurro, SSML y ffmpeg). Las cambiamos a **ElevenLabs** (intro, noches, finales, conteo de huesos y ladridos) porque la calidad y la expresividad eran claramente mejores para el terror.
 - **Seguridad:** la Lambda solo puede invocar los 2 modelos que usa. Los datos que manda el navegador se limpian antes de entrar al prompt para resistir *prompt injection*.
 - **Privacidad:** en lo público solo se muestra el nombre y la inicial del apellido. No se usan datos reales de terceros.
 - **Resiliencia:** si Bedrock falla, el juego muestra un texto de respaldo y nunca se rompe.
@@ -90,7 +90,7 @@ npm run dev                       # http://localhost:5173  (con ?debug: estado d
 | `amplify/` | Backend como código: auth, data (modelos + índices) y la función `generate-legend` |
 | `src/game/` | El juego en Three.js: mundo, Silbón (IA), audio, objetos, casas y perros |
 | `src/*.tsx` | Interfaz React: menú, HUD, pantallas finales, ranking, libro y cuentas |
-| `tools/` | Script que pre-genera las narraciones con Polly + ffmpeg |
+| `tools/` | Script que pre-genera voces y efectos con ElevenLabs + ffmpeg (`generate-voices.mjs`) y los guiones de los finales |
 | `docs/` | [Diseño](docs/DISENO.md) · [Leyenda](docs/LEYENDA.md) · [Operaciones en AWS](docs/OPERACIONES.md) · [Costos](docs/COSTOS.md) · [Guion del demo](docs/DEMO.md) · [Roadmap](docs/ROADMAP.md) |
 
 **Despliegue:** cada push a `main` despliega solo el backend y el frontend con Amplify Hosting (`amplify.yml`). Cómo monitorear y cómo bajar todos los recursos está en [docs/OPERACIONES.md](docs/OPERACIONES.md).
@@ -99,4 +99,4 @@ npm run dev                       # http://localhost:5173  (con ?debug: estado d
 
 ## English summary
 
-**El Silbón** is a browser-based 3D folk-horror survival game based on a Venezuelan legend. A ghost hunts you across the plains, and his whistle deceives you: loud when he is far, faint when he is close. Survive until dawn by lighting campfires, hiding in houses (until he starts counting bones at the door), using chili, whips and guard dogs, and collecting the 7 fragments of the legend. When the night ends, **Amazon Bedrock writes your personal legend** from what happened in your run; signed-in players get it saved in a shared **Book of the Dead** and join a global ranking. Built with AWS Amplify Gen 2 (Cognito, AppSync, DynamoDB, Lambda, Bedrock), with narration pre-generated using Amazon Polly. Fully playable in Spanish and English.
+**El Silbón** is a browser-based 3D folk-horror survival game based on a Venezuelan legend. A ghost hunts you across the plains, and his whistle deceives you: loud when he is far, faint when he is close. Survive until dawn by lighting campfires, hiding in houses (until he starts counting bones at the door), using chili, whips and guard dogs, and collecting the 7 fragments of the legend. When the night ends, **Amazon Bedrock writes your personal legend** from what happened in your run; signed-in players get it saved in a shared **Book of the Dead** and join a global ranking. Built with AWS Amplify Gen 2 (Cognito, AppSync, DynamoDB, Lambda, Bedrock), with voices and sound effects pre-generated with ElevenLabs (the first version used Amazon Polly). Fully playable in Spanish and English.

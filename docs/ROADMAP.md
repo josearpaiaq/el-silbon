@@ -30,7 +30,6 @@ El código ya separa casi todo lo necesario, así que agregar una noche es sobre
 - **Controles táctiles** para jugar en el celular (joystick virtual + botones).
 - **Sombras** de la luna y la linterna (hoy no hay sombras, por rendimiento).
 - **Clima**: lluvia y relámpagos que tapan el silbido o lo dejan ver.
-- **Voz más natural** (ElevenLabs u otra región de Polly con voces neurales) cuando haya presupuesto.
 - **Modo cooperativo**: dos jugadores en la misma noche (AppSync subscriptions).
 
 ## Costo de crecer

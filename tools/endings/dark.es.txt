@@ -1,0 +1,1 @@
+La luz parpadeó una vez. <break time="0.7s" /> Dos veces. <break time="1.2s" /> Y se apagó. <break time="1.2s" /> En la oscuridad del llano no hay arriba ni abajo, <break time="0.7s" /> solo el viento entre las palmas... <break time="0.7s" /> y un silbido que no sabes de dónde viene. <break time="1.2s" /> Él no necesita luz para encontrarte.

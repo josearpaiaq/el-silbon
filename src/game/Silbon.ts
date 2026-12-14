@@ -26,6 +26,7 @@ export interface SilbonContext {
   noise: PlayerNoise;
   flashlightOn: boolean;
   speedMultiplier: number; // grows as the night advances
+  perception: number; // night difficulty: scales hearing and flashlight sight
   safeZones: Circle[]; // lit campfires / chapel: he cannot enter
 }
 
@@ -112,11 +113,12 @@ export class Silbon {
 
     const distance = this.distanceTo(player);
     const hearing =
-      ctx.noise === "run" ? HEARING_RADIUS_RUN
+      ctx.perception *
+      (ctx.noise === "run" ? HEARING_RADIUS_RUN
       : ctx.noise === "walk" ? HEARING_RADIUS_WALK
       : ctx.noise === "crouch" ? HEARING_RADIUS_CROUCH
-      : 0;
-    const perceived = distance < hearing || (ctx.flashlightOn && distance < FLASHLIGHT_SIGHT);
+      : 0);
+    const perceived = distance < hearing || (ctx.flashlightOn && distance < FLASHLIGHT_SIGHT * ctx.perception);
     const playerSafe = ctx.safeZones.some((z) => Math.hypot(player.x - z.x, player.z - z.z) < z.r);
 
     if (playerSafe) {

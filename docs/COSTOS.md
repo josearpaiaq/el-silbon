@@ -6,19 +6,19 @@
 **No hay costos fijos**: no usamos servidores encendidos 24/7. Si nadie juega, el costo es prácticamente **0 USD** (solo centavos de almacenamiento S3).
 
 ## Decisión de voz: narraciones pre-grabadas
-Las voces de los finales se generan **una sola vez** con Polly (voz estándar con susurro) y se sirven como MP3 estáticos. En ejecución **no se llama a Polly**.
+Todas las voces (intro, noches, finales, conteo de huesos) y los ladridos se generan **una sola vez** y se sirven como MP3 estáticos. En ejecución **no se llama a ningún servicio de voz**.
 
 | Opción evaluada | Costo | Por qué sí o por qué no |
 |---|---|---|
 | Polly neural en cada muerte | ~1 ¢/muerte | ❌ Era el 80 % del costo variable |
 | Web Speech API (voz del navegador) | Gratis | ❌ Suena robótica y distinta en cada SO/navegador |
-| **Polly estándar pre-grabado** | **< 0,10 USD una sola vez** | ✅ Consistente, tenebroso (susurro + efectos) y sin costo en ejecución |
+| Polly estándar pre-grabado (primera versión) | < 0,10 USD una sola vez | ⚠️ Barato, pero sonaba plano frente a la alternativa |
+| **ElevenLabs pre-grabado** | Plan Starter (~5 USD/mes), una sola generación | ✅ Voces mucho más expresivas y efectos de sonido reales; sin costo en ejecución |
 
 ## Precios unitarios relevantes
 
 | Servicio | Qué hace en el juego | Precio aprox. |
 |---|---|---|
-| Amazon Polly (voz estándar) | Narra los finales **una vez**, fuera del juego | 4 USD / 1 M caracteres |
 | **Bedrock**: Amazon Nova 2 Lite | Escribe la leyenda personal en vivo (modelo principal) | ~0,3 USD / 1 M tokens de entrada · ~2,5 USD / 1 M de salida |
 | Bedrock: Amazon Nova Pro | Respaldo si falla el principal | ~0,8 USD / 1 M entrada · ~3,2 USD / 1 M salida |
 

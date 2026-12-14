@@ -1,0 +1,1 @@
+You made it to the chapel. <break time="0.7s" /> You could almost touch its white walls. <break time="1.2s" /> But the candles were still unlit, <break time="0.7s" /> and the darkness does not respect what is not burning. <break time="1.2s" /> They say that at dawn the bell rang by itself. <break time="0.7s" /> Once for every note of the whistle.

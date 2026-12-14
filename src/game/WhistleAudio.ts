@@ -18,7 +18,15 @@ export class WhistleAudio {
   private ctx: AudioContext | null = null;
   private panner!: PannerNode;
   private distanceGain!: GainNode;
+  private master!: GainNode;
+  private volume = 1;
   private nextPhraseAt = 0;
+
+  /** Master volume from the settings, 0..1. */
+  setVolume(volume: number) {
+    this.volume = volume;
+    if (this.master) this.master.gain.value = volume;
+  }
 
   /** Must be called from a user gesture (browser autoplay policy). */
   start() {
@@ -33,7 +41,8 @@ export class WhistleAudio {
       rolloffFactor: 0, // we handle loudness ourselves (inverted)
     });
     this.distanceGain = new GainNode(this.ctx, { gain: 0 });
-    this.panner.connect(this.distanceGain).connect(this.ctx.destination);
+    this.master = new GainNode(this.ctx, { gain: this.volume });
+    this.panner.connect(this.distanceGain).connect(this.master).connect(this.ctx.destination);
     this.nextPhraseAt = this.ctx.currentTime + 1;
   }
 

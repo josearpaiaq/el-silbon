@@ -1,0 +1,1 @@
+The light flickered once. <break time="0.7s" /> Twice. <break time="1.2s" /> And it went out. <break time="1.2s" /> In the darkness of the plains there is no up or down, <break time="0.7s" /> only the wind among the palms... <break time="0.7s" /> and a whistle you cannot place. <break time="1.2s" /> He does not need light to find you.
