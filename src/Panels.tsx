@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Authenticator } from "@aws-amplify/ui-react";
-import { FRAGMENTS } from "./game/content/fragments";
+import { FRAGMENT_COUNT } from "./game/content/fragments";
 import { type EndingId, endingAudioUrl } from "./game/endings";
+import { t } from "./i18n";
 import { type LegendRecord, type RunRecord, latestLegends, topRuns } from "./records";
 
 /** Full-screen panel with a close button (menus, ranking, book). */
@@ -12,7 +13,7 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
         <div className="panel-head">
           <h2>{title}</h2>
           <button className="link" onClick={onClose}>
-            ✕ Cerrar
+            {t("panel.close")}
           </button>
         </div>
         <div className="panel-body">{children}</div>
@@ -40,17 +41,17 @@ function useRecords<T>(load: () => Promise<T[]>) {
 export function LeaderboardPanel({ signedIn, onClose }: { signedIn: boolean; onClose: () => void }) {
   const { items, error } = useRecords<RunRecord>(() => topRuns(signedIn));
   return (
-    <Panel title="Ranking" onClose={onClose}>
-      {error && <p className="hint">No se pudo cargar el ranking.</p>}
-      {!items && !error && <p className="hint">Cargando…</p>}
-      {items?.length === 0 && <p className="hint">Nadie ha sobrevivido todavía. Sé el primero.</p>}
+    <Panel title={t("menu.ranking")} onClose={onClose}>
+      {error && <p className="hint">{t("ranking.error")}</p>}
+      {!items && !error && <p className="hint">{t("panel.loading")}</p>}
+      {items?.length === 0 && <p className="hint">{t("ranking.empty")}</p>}
       {items && items.length > 0 && (
         <ol className="ranking">
           {items.map((run) => (
             <li key={run.id}>
               <span className="name">{run.alias}</span>
               <span className="meta">
-                {run.won ? "🌅" : "💀"} · 📜 {run.fragments ?? 0}/{FRAGMENTS.length}
+                {run.won ? "🌅" : "💀"} · 📜 {run.fragments ?? 0}/{FRAGMENT_COUNT}
               </span>
               <span className="score">{run.score}</span>
             </li>
@@ -67,29 +68,29 @@ export function BookOfTheDeadPanel({ signedIn, onClose }: { signedIn: boolean; o
 
   useEffect(() => () => audio?.pause(), [audio]);
 
-  const listen = (ending: string) => {
+  const listen = (ending: string, lang?: string | null) => {
     audio?.pause();
-    const next = new Audio(endingAudioUrl(ending as EndingId));
+    const next = new Audio(endingAudioUrl(ending as EndingId, lang === "en" ? "en" : "es"));
     void next.play().catch(() => {});
     setAudio(next);
   };
 
   return (
-    <Panel title="Libro de los Muertos" onClose={onClose}>
-      {error && <p className="hint">No se pudo abrir el libro.</p>}
-      {!items && !error && <p className="hint">Cargando…</p>}
-      {items?.length === 0 && <p className="hint">El libro está en blanco. Por ahora.</p>}
+    <Panel title={t("menu.book")} onClose={onClose}>
+      {error && <p className="hint">{t("book.error")}</p>}
+      {!items && !error && <p className="hint">{t("panel.loading")}</p>}
+      {items?.length === 0 && <p className="hint">{t("book.empty")}</p>}
       {items?.map((legend) => (
         <article key={legend.id} className="book-entry">
           <header>
             <strong>{legend.alias}</strong>
             <span className="hint">
-              {legend.won ? "sobrevivió" : `${legend.clock ?? ""}, ${legend.place ?? ""}`} ·{" "}
+              {legend.won ? t("book.survived") : `${legend.clock ?? ""}, ${legend.place ?? ""}`} ·{" "}
               {new Date(legend.createdAt).toLocaleDateString()}
             </span>
             {legend.ending && (
-              <button className="link" onClick={() => listen(legend.ending!)}>
-                🔊 Escuchar
+              <button className="link" onClick={() => listen(legend.ending!, legend.lang)}>
+                {t("book.listen")}
               </button>
             )}
           </header>
@@ -102,11 +103,8 @@ export function BookOfTheDeadPanel({ signedIn, onClose }: { signedIn: boolean; o
 
 export function AuthPanel({ onClose }: { onClose: () => void }) {
   return (
-    <Panel title="Tu cuenta" onClose={onClose}>
-      <p className="hint">
-        Con una cuenta tu nombre aparece en el ranking y tus leyendas quedan en el Libro de los Muertos. Públicamente
-        solo se muestra tu nombre y la inicial de tu apellido.
-      </p>
+    <Panel title={t("auth.title")} onClose={onClose}>
+      <p className="hint">{t("auth.info")}</p>
       <Authenticator>{() => <AutoClose onClose={onClose} />}</Authenticator>
     </Panel>
   );

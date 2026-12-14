@@ -4,16 +4,6 @@ import { WORLD_LIMIT } from "./World";
 
 export type ItemKind = "matches" | "kerosene" | "aji" | "chaparro" | "battery" | "bone" | "fragment";
 
-export const ITEM_LABELS: Record<ItemKind, string> = {
-  matches: "fósforos",
-  kerosene: "kerosene",
-  aji: "ají picante",
-  chaparro: "chaparro",
-  battery: "baterías",
-  bone: "un hueso",
-  fragment: "un fragmento de la leyenda",
-};
-
 /** How many of each item spawn per night. */
 const SPAWN_COUNT: Record<ItemKind, number> = {
   matches: 1,

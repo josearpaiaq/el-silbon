@@ -2,6 +2,7 @@ import { generateClient } from "aws-amplify/data";
 import type { Schema } from "../amplify/data/resource";
 import type { RunStats } from "./game/Game";
 import type { EndingId } from "./game/endings";
+import { getLang, t } from "./i18n";
 
 const client = generateClient<Schema>();
 const BOARD = "global";
@@ -24,7 +25,7 @@ export async function saveNight(stats: RunStats, legend: string, ending: EndingI
         survivedSeconds: stats.survivedSeconds,
         won: stats.won,
         fragments: stats.fragments,
-        lang: "es",
+        lang: getLang(),
       },
       options,
     ),
@@ -37,8 +38,8 @@ export async function saveNight(stats: RunStats, legend: string, ending: EndingI
         ending,
         won: stats.won,
         clock: stats.clock,
-        place: stats.place,
-        lang: "es",
+        place: t(`place.${stats.place}`),
+        lang: getLang(),
       },
       options,
     ),

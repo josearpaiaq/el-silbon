@@ -4,12 +4,13 @@ import { Amplify } from "aws-amplify";
 import { I18n } from "aws-amplify/utils";
 import { translations } from "@aws-amplify/ui-react";
 import outputs from "../amplify_outputs.json";
+import { getLang } from "./i18n";
 
 Amplify.configure(outputs);
 
-// Sign-in / sign-up forms in Spanish.
+// Sign-in / sign-up forms follow the game language (App updates it on change).
 I18n.putVocabularies(translations);
-I18n.setLanguage("es");
+I18n.setLanguage(getLang());
 I18n.putVocabulariesForLanguage("es", {
   "Given Name": "Nombre",
   "Family Name": "Apellido",

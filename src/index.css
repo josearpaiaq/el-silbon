@@ -316,3 +316,39 @@ button.link {
   margin: 0;
   line-height: 1.5;
 }
+
+.overlay .lang {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  display: flex;
+  gap: 12px;
+}
+
+.overlay .lang .link {
+  text-decoration: none;
+  opacity: 0.5;
+}
+
+.overlay .lang .link.active {
+  opacity: 1;
+  text-decoration: underline;
+}
+
+/* Hiding inside a house: dark vignette; pulsing red while the bones are being counted. */
+.vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(0, 0, 0, 0.92) 75%);
+}
+
+.vignette.counting {
+  animation: counting 1s ease-in-out infinite;
+}
+
+@keyframes counting {
+  50% {
+    background: radial-gradient(ellipse at center, transparent 20%, rgba(90, 0, 0, 0.92) 70%);
+  }
+}

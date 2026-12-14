@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { I18n } from "aws-amplify/utils";
 import { EndScreen } from "./EndScreen";
 import { AuthPanel, BookOfTheDeadPanel, LeaderboardPanel } from "./Panels";
-import { usePlayer } from "./player";
-import { FRAGMENTS } from "./game/content/fragments";
+import { FRAGMENT_COUNT, fragments } from "./game/content/fragments";
 import { Game, type GameStatus, type RunStats } from "./game/Game";
+import { type Lang, getLang, setLang, t } from "./i18n";
+import { usePlayer } from "./player";
 
 type Screen = "menu" | "playing" | "paused" | "ended";
 
@@ -20,6 +22,7 @@ function App() {
   const [fragment, setFragment] = useState<number | null>(null);
   const [codexSize, setCodexSize] = useState(() => Game.loadCodex().length);
   const [panel, setPanel] = useState<"ranking" | "book" | "auth" | null>(null);
+  const [lang, setLangState] = useState<Lang>(getLang);
   const closePanel = useCallback(() => setPanel(null), []);
   const { player, signOut } = usePlayer();
 
@@ -27,6 +30,16 @@ function App() {
     screenRef.current = next;
     setScreenState(next);
   };
+
+  const changeLang = (next: Lang) => {
+    setLang(next);
+    I18n.setLanguage(next); // sign-in forms
+    setLangState(next);
+  };
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   useEffect(() => {
     const game = new Game(containerRef.current!, {
@@ -64,48 +77,50 @@ function App() {
       {screen === "playing" && fragment !== null && (
         <div className="fragment">
           <div className="note">
-            {FRAGMENTS[fragment].note} · {status?.fragments ?? 0}/{FRAGMENTS.length}
+            {fragments()[fragment].note} · {status?.fragments ?? 0}/{FRAGMENT_COUNT}
           </div>
-          <h2>{FRAGMENTS[fragment].title}</h2>
-          <p>{FRAGMENTS[fragment].text}</p>
+          <h2>{fragments()[fragment].title}</h2>
+          <p>{fragments()[fragment].text}</p>
         </div>
       )}
 
       {screen === "menu" && (
         <div className="overlay">
+          <div className="lang">
+            {(["es", "en"] as const).map((l) => (
+              <button key={l} className={`link ${l === lang ? "active" : ""}`} onClick={() => changeLang(l)}>
+                {l.toUpperCase()}
+              </button>
+            ))}
+          </div>
           <h1>El Silbón</h1>
-          <p>Una noche en el llano</p>
-          <p className="hint">Si lo oyes cerca, está lejos. Si lo oyes lejos... ya está aquí.</p>
-          <p className="goal">
-            Sobrevive hasta las 6:00. Enciende las 3 fogatas con fósforos y kerosene para que la noche pase
-            más rápido. Reúne los 7 fragmentos de la leyenda.
-          </p>
+          <p>{t("menu.subtitle")}</p>
+          <p className="hint">{t("menu.tagline")}</p>
+          <p className="goal">{t("menu.goal")}</p>
+          <p className="hint">{t("menu.controls")}</p>
           <p className="hint">
-            WASD moverse · Shift correr · C agacharse · E usar · F linterna · Q chaparro · Esc pausa
-          </p>
-          <p className="hint">
-            🎧 Usa audífonos · 📜 Leyenda descubierta: {codexSize}/{FRAGMENTS.length}
+            {t("menu.headphones")} · {t("menu.codex")}: {codexSize}/{FRAGMENT_COUNT}
           </p>
           <div className="actions">
             <button className="primary" onClick={playFromMenu}>
-              Jugar
+              {t("menu.play")}
             </button>
-            <button onClick={() => setPanel("ranking")}>Ranking</button>
-            <button onClick={() => setPanel("book")}>Libro de los Muertos</button>
+            <button onClick={() => setPanel("ranking")}>{t("menu.ranking")}</button>
+            <button onClick={() => setPanel("book")}>{t("menu.book")}</button>
           </div>
           <p className="hint account">
             {player ? (
               <>
-                Jugando como <strong>{player.alias}</strong> ·{" "}
+                {t("menu.playingAs")} <strong>{player.alias}</strong> ·{" "}
                 <button className="link" onClick={signOut}>
-                  Cerrar sesión
+                  {t("menu.signOut")}
                 </button>
               </>
             ) : (
               <>
-                Juegas como invitado ·{" "}
+                {t("menu.guest")} ·{" "}
                 <button className="link" onClick={() => setPanel("auth")}>
-                  Iniciar sesión / Crear cuenta
+                  {t("menu.signIn")}
                 </button>
               </>
             )}
@@ -115,8 +130,8 @@ function App() {
 
       {screen === "paused" && (
         <div className="overlay" onClick={play}>
-          <h1>Pausa</h1>
-          <p className="hint">Click para continuar</p>
+          <h1>{t("pause.title")}</h1>
+          <p className="hint">{t("pause.hint")}</p>
         </div>
       )}
 
@@ -141,14 +156,15 @@ function Hud({ status }: { status: GameStatus }) {
   const inv = status.inventory;
   return (
     <>
+      {status.hidden && <div className={`vignette ${status.counting ? "counting" : ""}`} />}
       <div className="hud-top">
         <span className="clock">{status.clock}</span>
         <span>
-          🔥 {status.firesLit}/3 · 📜 {status.fragments}/{FRAGMENTS.length}
+          🔥 {status.firesLit}/3 · 📜 {status.fragments}/{FRAGMENT_COUNT}
         </span>
       </div>
       <div className="hud-inventory">
-        <span className={inv.matches ? "" : "off"}>🔥 fósforos</span>
+        <span className={inv.matches ? "" : "off"}>🧰 {t("hud.matches")}</span>
         <span className={inv.kerosene ? "" : "off"}>🛢️ {inv.kerosene}</span>
         <span className={inv.aji ? "" : "off"}>🌶️ {inv.aji}</span>
         <span className={inv.chaparro ? "" : "off"}>🪢 {inv.chaparro}</span>

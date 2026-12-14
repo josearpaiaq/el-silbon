@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { FRAGMENTS } from "./game/content/fragments";
+import { FRAGMENT_COUNT } from "./game/content/fragments";
 import type { RunStats } from "./game/Game";
 import { endingAudioUrl, pickEnding } from "./game/endings";
+import { t } from "./i18n";
 import { requestLegend } from "./legend";
 import type { Player } from "./player";
 import { saveNight } from "./records";
@@ -60,27 +61,28 @@ export function EndScreen({ stats, player, onRetry, onMenu, onRequestLogin }: Pr
 
   return (
     <div className={`overlay end ${stats.won ? "won" : "dead"}`}>
-      <h1>{stats.won ? "Amaneció" : "Te encontró"}</h1>
+      <h1>{stats.won ? t("end.won") : t("end.dead")}</h1>
       <p className="hint">
-        {stats.won ? "Sobreviviste a la noche" : `A las ${stats.clock}, ${stats.place}`}
-        {" · "}Puntos: {stats.score} · Fragmentos: {stats.fragments}/{FRAGMENTS.length}
+        {stats.won ? t("end.survived") : t("end.at", { clock: stats.clock, place: t(`place.${stats.place}`) })}
+        {" · "}
+        {t("end.score")}: {stats.score} · {t("end.fragments")}: {stats.fragments}/{FRAGMENT_COUNT}
       </p>
       <p className="legend">
-        {legend ? legend.slice(0, shown) : <span className="writing">El cuentacuentos recuerda tu noche…</span>}
+        {legend ? legend.slice(0, shown) : <span className="writing">{t("end.writing")}</span>}
       </p>
       <p className="hint save">
         {!player && legend && (
           <button className="link" onClick={onRequestLogin}>
-            Inicia sesión para guardar tu leyenda y entrar al ranking
+            {t("end.loginToSave")}
           </button>
         )}
-        {save === "saving" && "Guardando en el Libro de los Muertos…"}
-        {save === "saved" && "📖 Tu leyenda quedó escrita en el Libro de los Muertos."}
-        {save === "error" && "No se pudo guardar tu leyenda."}
+        {save === "saving" && t("end.saving")}
+        {save === "saved" && t("end.saved")}
+        {save === "error" && t("end.saveError")}
       </p>
       <div className="actions">
-        <button onClick={onRetry}>Intentar otra noche</button>
-        <button onClick={onMenu}>Menú</button>
+        <button onClick={onRetry}>{t("end.retry")}</button>
+        <button onClick={onMenu}>{t("end.menu")}</button>
       </div>
     </div>
   );

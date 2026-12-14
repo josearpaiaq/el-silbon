@@ -1,3 +1,5 @@
+import { getLang } from "../../i18n";
+
 /** The legend of El Silbón in 7 collectible fragments, one per whistle note. See docs/LEYENDA.md. */
 export interface Fragment {
   note: string;
@@ -5,7 +7,7 @@ export interface Fragment {
   text: string;
 }
 
-export const FRAGMENTS: Fragment[] = [
+const ES: Fragment[] = [
   {
     note: "Do",
     title: "El hijo consentido",
@@ -42,3 +44,46 @@ export const FRAGMENTS: Fragment[] = [
     text: "Algunas noches deja el saco en la puerta de una casa y se pone a contar los huesos, uno por uno. Si alguien lo escucha, no pasa nada. Pero si nadie lo oye... antes del amanecer, alguien de esa casa muere.",
   },
 ];
+
+const EN: Fragment[] = [
+  {
+    note: "Do",
+    title: "The spoiled son",
+    text: "On a ranch in the plains lived a boy who was never denied anything. He grew up spoiled and violent, and learned that whatever he wanted, someone had to give him.",
+  },
+  {
+    note: "Re",
+    title: "The deer's heart",
+    text: "One afternoon he demanded to eat the organs of a deer. His father went hunting but came back empty-handed. Blind with rage, the son killed him, took his entrails and brought them to his mother to cook.",
+  },
+  {
+    note: "Mi",
+    title: "The grandfather",
+    text: "The mother discovered the truth and called the grandfather. The old man tied the boy to a post and whipped him with a chaparro branch until his back split open. That is why, to this day, he fears the chaparro.",
+  },
+  {
+    note: "Fa",
+    title: "The punishment",
+    text: "They rubbed hot chili into his wounds and set the dogs on him, chasing him across the savanna until he was gone. That is why, to this day, he flees from chili and from barking dogs.",
+  },
+  {
+    note: "Sol",
+    title: "The curse",
+    text: "Before he fled, the grandfather cursed him: he would carry forever a sack with his father's bones. Since then he wanders the plains looking for more bones for his sack. Whoever picks up bones at night calls him.",
+  },
+  {
+    note: "La",
+    title: "The whistle",
+    text: "He walks whistling seven notes, rising in pitch. But his whistle deceives: when it sounds close, he is far away, and when it sounds far... he is already by your side.",
+  },
+  {
+    note: "Si",
+    title: "The counting",
+    text: "Some nights he leaves the sack at the door of a house and counts the bones, one by one. If someone hears it, nothing happens. But if nobody does... before dawn, someone in that house dies.",
+  },
+];
+
+export const FRAGMENT_COUNT = ES.length;
+
+/** Fragments in the current language. */
+export const fragments = () => (getLang() === "en" ? EN : ES);

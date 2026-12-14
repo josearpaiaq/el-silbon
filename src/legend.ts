@@ -1,11 +1,9 @@
 import { generateClient } from "aws-amplify/data";
 import type { Schema } from "../amplify/data/resource";
 import type { RunStats } from "./game/Game";
+import { getLang, t } from "./i18n";
 
 const client = generateClient<Schema>();
-
-const OFFLINE_LEGEND =
-  "Esa noche el llano se tragó otro silbido. Dicen que todavía se oyen tus pasos entre las palmas, buscando el camino que nunca encontraste.";
 
 /** Asks the backend (AppSync → Lambda → Bedrock) to write the legend of this night. */
 export async function requestLegend(stats: RunStats, alias?: string): Promise<string> {
@@ -13,11 +11,11 @@ export async function requestLegend(stats: RunStats, alias?: string): Promise<st
   const authMode = alias ? "userPool" : "iam";
   try {
     const { data, errors } = await client.queries.generateLegend({
-      lang: "es",
+      lang: getLang(),
       alias,
       won: stats.won,
       clock: stats.clock,
-      place: stats.place,
+      place: t(`place.${stats.place}`),
       survivedSeconds: stats.survivedSeconds,
       fragments: stats.fragments,
       firesLit: stats.firesLit,
@@ -29,6 +27,6 @@ export async function requestLegend(stats: RunStats, alias?: string): Promise<st
     return data;
   } catch (error) {
     console.error("Could not generate the legend", error);
-    return OFFLINE_LEGEND;
+    return t("end.offline");
   }
 }
