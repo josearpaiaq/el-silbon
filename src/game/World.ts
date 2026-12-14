@@ -1,5 +1,12 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  addWind,
+  createChaparroTreeGeometry,
+  createGrassTuft,
+  createSamanGeometry,
+  createTermiteMoundGeometry,
+} from "./Vegetation";
 
 export const WORLD_SIZE = 300;
 /** Lit campfires needed to light the chapel candles. */
@@ -13,6 +20,25 @@ export interface Circle {
   z: number;
   r: number;
 }
+
+/** Esteros: shallow lagoons (walkable, but nothing grows or spawns in them). */
+const WATERS: Circle[] = [
+  { x: -42, z: -28, r: 11 },
+  { x: 72, z: 92, r: 14 },
+  { x: -95, z: 60, r: 8 },
+];
+/** Dirt road from the start to the chapel, plus a branch to the first campfire (x, z waypoints). */
+const TRAIL: [number, number][] = [
+  [0, 8], [2, -20], [-3, -45], [4, -70], [0, -98],
+];
+const TRAIL_BRANCH: [number, number][] = [[2, -20], [14, -20]];
+/** Old barbed-wire fences (start, end). */
+const FENCES: [number, number, number, number][] = [
+  [-140, -50, -60, -40],
+  [30, 60, 130, 70],
+  [-20, 130, -130, 120],
+  [90, -20, 95, -130],
+];
 
 interface Box {
   minX: number;
@@ -142,6 +168,8 @@ export class World {
   private chapelWindows = new THREE.MeshBasicMaterial({ color: 0x0a0806 });
   private fireflies!: THREE.Points;
   private fireflyBase: Float32Array = new Float32Array();
+  /** Shared clock for the wind shaders (grass, reeds, leaves). */
+  private windTime = { value: 0 };
 
   constructor(private scene: THREE.Scene) {
     this.buildSkyAndGround();
@@ -162,8 +190,12 @@ export class World {
       this.scene.add(fire.group);
       this.circles.push({ x: p.x, z: p.z, r: 0.9 });
     }
-    this.buildPalms(220);
-    this.buildGrass(14000);
+    this.buildWaters();
+    this.buildSavannaTrees(14, 90);
+    this.buildTermiteMounds(45);
+    this.buildFences();
+    this.buildPalms(170);
+    this.buildGrass(18000);
     this.buildFireflies(300);
   }
 
@@ -224,6 +256,7 @@ export class World {
 
   update(time: number) {
     this.campfires.forEach((f) => f.update(time));
+    this.windTime.value = time;
     for (const h of this.houses) {
       if (!h.dog) continue;
       // Barking dogs jump around; tired dogs lie down.
@@ -281,6 +314,7 @@ export class World {
   /** True if a point is free of solid objects (with some margin). */
   isFree(x: number, z: number, margin: number) {
     if (this.circles.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + margin)) return false;
+    if (WATERS.some((w) => Math.hypot(x - w.x, z - w.z) < w.r + margin)) return false;
     return !this.boxes.some(
       (b) => x > b.minX - margin && x < b.maxX + margin && z > b.minZ - margin && z < b.maxZ + margin,
     );
@@ -331,21 +365,30 @@ export class World {
     moonDisc.lookAt(0, 0, 0);
     this.scene.add(moonDisc);
 
-    // Ground with patches of dry and dark grass (vertex colors).
+    // Ground: patches of green, dry and dark grass, a dirt road, and flat beds for the esteros.
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 120, 120),
-      new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 200, 200),
+      new THREE.MeshLambertMaterial({ vertexColors: true }),
     );
     ground.rotation.x = -Math.PI / 2;
     const pos = ground.geometry.attributes.position;
     const colors: number[] = [];
     const green = new THREE.Color(0x2c3a1e);
-    const dry = new THREE.Color(0x4a4426);
-    const dark = new THREE.Color(0x1a2412);
+    const dry = new THREE.Color(0x55492a);
+    const dark = new THREE.Color(0x18220f);
+    const dirt = new THREE.Color(0x4a3b2a);
+    const mud = new THREE.Color(0x1c1a14);
     for (let i = 0; i < pos.count; i++) {
-      pos.setZ(i, Math.random() * 0.3);
-      const patch = Math.sin(pos.getX(i) * 0.07) * Math.cos(pos.getY(i) * 0.09);
-      const c = green.clone().lerp(patch > 0 ? dry : dark, Math.abs(patch) * 0.8 + Math.random() * 0.15);
+      // Plane is rotated: its local y is the world -z.
+      const x = pos.getX(i);
+      const z = -pos.getY(i);
+      const water = waterDepth(x, z);
+      pos.setZ(i, water > 0 ? -0.15 * water : Math.random() * 0.25 + Math.sin(x * 0.05) * Math.cos(z * 0.04) * 0.15);
+      const patch = Math.sin(x * 0.07) * Math.cos(z * 0.09) + Math.sin(x * 0.023 + z * 0.031) * 0.6;
+      const c = green.clone().lerp(patch > 0 ? dry : dark, Math.min(1, Math.abs(patch) * 0.6) + Math.random() * 0.12);
+      const road = trailDistance(x, z);
+      if (road < 2.2) c.lerp(dirt, (1 - road / 2.2) * 0.85);
+      if (water > 0 || waterDepth(x, z, 2) > 0) c.lerp(mud, 0.8);
       colors.push(c.r, c.g, c.b);
     }
     ground.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
@@ -353,35 +396,184 @@ export class World {
     this.scene.add(ground);
   }
 
-  /** Tall savanna grass tufts (one instanced mesh, cheap to draw). */
+  /** Savanna grass: tufts of curved blades from green to golden straw, swaying with the wind. */
   private buildGrass(count: number) {
-    const geometry = new THREE.ConeGeometry(0.12, 0.9, 3);
-    geometry.translate(0, 0.45, 0);
-    const grass = new THREE.InstancedMesh(
-      geometry,
-      new THREE.MeshLambertMaterial({ color: 0x4a5a2a, flatShading: true }),
-      count,
-    );
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    addWind(material, this.windTime, 0.18);
+    const grass = new THREE.InstancedMesh(createGrassTuft(), material, count);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
+    const up = new THREE.Vector3(0, 1, 0);
     const color = new THREE.Color();
+    const green = new THREE.Color(0x5d7a32);
+    const straw = new THREE.Color(0xb09a52);
     let placed = 0;
     while (placed < count) {
       const x = (Math.random() - 0.5) * WORLD_SIZE * 0.96;
       const z = (Math.random() - 0.5) * WORLD_SIZE * 0.96;
-      if (!this.isFree(x, z, 1.5)) continue;
+      // Denser and taller where the "patch" noise is high: the llano grows in waves of straw.
+      const patch = Math.sin(x * 0.07) * Math.cos(z * 0.09) + Math.sin(x * 0.023 + z * 0.031) * 0.6;
+      if (Math.random() > 0.45 + patch * 0.35) continue;
+      if (!this.isFree(x, z, 1.2) || trailDistance(x, z) < 1.6) continue;
       // Clearings around campfires (so the safe ring is visible) and the chapel.
       if (this.campfires.some((f) => Math.hypot(f.position.x - x, f.position.z - z) < CAMPFIRE_SAFE_RADIUS + 1)) continue;
       if (Math.hypot(this.chapelPosition.x - x, this.chapelPosition.z - z) < 12) continue;
-      e.set((Math.random() - 0.5) * 0.5, Math.random() * Math.PI, (Math.random() - 0.5) * 0.5);
-      const s = 0.6 + Math.random() * 0.9;
-      m.compose(new THREE.Vector3(x, 0, z), q.setFromEuler(e), new THREE.Vector3(s, s * (0.7 + Math.random()), s));
+      const s = 0.9 + Math.random() * 0.7 + Math.max(0, patch) * 0.6;
+      m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, Math.random() * Math.PI * 2), new THREE.Vector3(s, s * (0.8 + Math.random() * 0.5), s));
       grass.setMatrixAt(placed, m);
-      grass.setColorAt(placed, color.setHSL(0.18 + Math.random() * 0.08, 0.35, 0.18 + Math.random() * 0.1));
+      const dryness = THREE.MathUtils.clamp(0.35 + patch * 0.4 + (Math.random() - 0.5) * 0.4, 0, 1);
+      grass.setColorAt(placed, color.copy(green).lerp(straw, dryness).multiplyScalar(0.55 + Math.random() * 0.25));
       placed++;
     }
     this.scene.add(grass);
+  }
+
+  /** Esteros: dark still water that catches the moon, ringed by reeds. */
+  private buildWaters() {
+    // Glossy and a touch bluer than the ground, so the esteros read as water under the moon.
+    const water = new THREE.MeshPhongMaterial({ color: 0x0a121c, emissive: 0x0e1a28, specular: 0x9fb4ff, shininess: 90 });
+    const reedMaterial = new THREE.MeshLambertMaterial({ color: 0x2f4a22 });
+    addWind(reedMaterial, this.windTime, 0.06);
+    const reedGeometry = new THREE.CylinderGeometry(0.015, 0.03, 1.8, 4);
+    reedGeometry.translate(0, 0.9, 0);
+    const reedsPer = 140;
+    const reeds = new THREE.InstancedMesh(reedGeometry, reedMaterial, WATERS.length * reedsPer);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    let n = 0;
+    for (const w of WATERS) {
+      const shape = new THREE.CircleGeometry(w.r, 28);
+      const p = shape.attributes.position;
+      for (let i = 1; i < p.count; i++) {
+        const k = 1 + Math.sin(i * 1.7 + w.x) * 0.08;
+        p.setXY(i, p.getX(i) * k, p.getY(i) * k);
+      }
+      const mesh = new THREE.Mesh(shape, water);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(w.x, 0.02, w.z);
+      this.scene.add(mesh);
+      for (let i = 0; i < reedsPer; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = w.r * (0.85 + Math.random() * 0.3);
+        e.set((Math.random() - 0.5) * 0.3, 0, (Math.random() - 0.5) * 0.3);
+        const s = 0.6 + Math.random() * 0.7;
+        m.compose(new THREE.Vector3(w.x + Math.cos(a) * d, 0, w.z + Math.sin(a) * d), q.setFromEuler(e), new THREE.Vector3(1, s, 1));
+        reeds.setMatrixAt(n++, m);
+      }
+    }
+    this.scene.add(reeds);
+  }
+
+  /** A few huge samanes (landmarks you can see from afar) and many small crooked chaparros. */
+  private buildSavannaTrees(samanes: number, chaparros: number) {
+    const place = (count: number, margin: number, collider: number, add: (m: THREE.Matrix4, i: number) => void) => {
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const up = new THREE.Vector3(0, 1, 0);
+      let placed = 0;
+      while (placed < count) {
+        const x = (Math.random() - 0.5) * WORLD_SIZE * 0.92;
+        const z = (Math.random() - 0.5) * WORLD_SIZE * 0.92;
+        if (Math.hypot(x, z) < 10 || !this.isFree(x, z, margin) || trailDistance(x, z) < margin) continue;
+        if (this.campfires.some((f) => Math.hypot(f.position.x - x, f.position.z - z) < CAMPFIRE_SAFE_RADIUS + margin)) continue;
+        const s = 0.8 + Math.random() * 0.5;
+        m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, Math.random() * Math.PI * 2), new THREE.Vector3(s, s, s));
+        add(m, placed);
+        this.circles.push({ x, z, r: collider * s });
+        placed++;
+      }
+    };
+    const leafMaterial = (color: number) => {
+      const material = new THREE.MeshLambertMaterial({ color, flatShading: true });
+      addWind(material, this.windTime, 0.004);
+      return material;
+    };
+    const bark = new THREE.MeshLambertMaterial({ color: 0x3b2c20, flatShading: true });
+
+    const saman = createSamanGeometry();
+    const samanWood = new THREE.InstancedMesh(saman.wood, bark, samanes);
+    const samanLeaves = new THREE.InstancedMesh(saman.canopy, leafMaterial(0x1f3a1c), samanes);
+    place(samanes, 9, 0.7, (m, i) => {
+      samanWood.setMatrixAt(i, m);
+      samanLeaves.setMatrixAt(i, m);
+    });
+
+    const chaparro = createChaparroTreeGeometry();
+    const chaparroWood = new THREE.InstancedMesh(chaparro.wood, bark, chaparros);
+    const chaparroLeaves = new THREE.InstancedMesh(chaparro.leaves, leafMaterial(0x3d4a26), chaparros);
+    place(chaparros, 3, 0.2, (m, i) => {
+      chaparroWood.setMatrixAt(i, m);
+      chaparroLeaves.setMatrixAt(i, m);
+    });
+    this.scene.add(samanWood, samanLeaves, chaparroWood, chaparroLeaves);
+  }
+
+  /** Red-earth termite mounds scattered over the savanna. */
+  private buildTermiteMounds(count: number) {
+    const mounds = new THREE.InstancedMesh(
+      createTermiteMoundGeometry(),
+      new THREE.MeshLambertMaterial({ color: 0x6a4630, flatShading: true }),
+      count,
+    );
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    let placed = 0;
+    while (placed < count) {
+      const x = (Math.random() - 0.5) * WORLD_SIZE * 0.94;
+      const z = (Math.random() - 0.5) * WORLD_SIZE * 0.94;
+      if (Math.hypot(x, z) < 8 || !this.isFree(x, z, 3) || trailDistance(x, z) < 3) continue;
+      const s = 0.6 + Math.random() * 0.7;
+      m.compose(new THREE.Vector3(x, -0.1, z), q.setFromAxisAngle(up, Math.random() * 6), new THREE.Vector3(s, s * (0.8 + Math.random() * 0.6), s));
+      mounds.setMatrixAt(placed, m);
+      this.circles.push({ x, z, r: 0.7 * s });
+      placed++;
+    }
+    this.scene.add(mounds);
+  }
+
+  /** Old barbed-wire fences: leaning wooden posts and three sagging wires. */
+  private buildFences() {
+    const posts: THREE.Matrix4[] = [];
+    const wires: number[] = [];
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    for (const [x1, z1, x2, z2] of FENCES) {
+      const length = Math.hypot(x2 - x1, z2 - z1);
+      const count = Math.floor(length / 3.5);
+      let prev: THREE.Vector3 | null = null;
+      for (let i = 0; i <= count; i++) {
+        const t = i / count;
+        const p = new THREE.Vector3(x1 + (x2 - x1) * t, 0, z1 + (z2 - z1) * t);
+        if (Math.random() < 0.06 || !this.isFree(p.x, p.z, 0.5)) {
+          prev = null; // a gap: missing post, broken wire
+          continue;
+        }
+        e.set((Math.random() - 0.5) * 0.12, Math.random() * Math.PI, (Math.random() - 0.5) * 0.12);
+        posts.push(new THREE.Matrix4().compose(p, q.setFromEuler(e), new THREE.Vector3(1, 0.85 + Math.random() * 0.3, 1)));
+        if (prev) {
+          for (const h of [0.45, 0.8, 1.15]) {
+            // Each span sags a little in the middle.
+            const mid = prev.clone().lerp(p, 0.5);
+            wires.push(prev.x, h, prev.z, mid.x, h - 0.05, mid.z, mid.x, h - 0.05, mid.z, p.x, h, p.z);
+          }
+        }
+        prev = p;
+      }
+    }
+    const postGeometry = new THREE.BoxGeometry(0.12, 1.4, 0.12);
+    postGeometry.translate(0, 0.7, 0);
+    const postMesh = new THREE.InstancedMesh(
+      postGeometry,
+      new THREE.MeshLambertMaterial({ color: 0x4a3a2a, flatShading: true }),
+      posts.length,
+    );
+    posts.forEach((m, i) => postMesh.setMatrixAt(i, m));
+    const wireGeometry = new THREE.BufferGeometry();
+    wireGeometry.setAttribute("position", new THREE.Float32BufferAttribute(wires, 3));
+    const wireMesh = new THREE.LineSegments(wireGeometry, new THREE.LineBasicMaterial({ color: 0x55585a }));
+    this.scene.add(postMesh, wireMesh);
   }
 
   private buildFireflies(count: number) {
@@ -610,4 +802,30 @@ function createDog(): THREE.Group {
     dog.add(leg);
   }
   return dog;
+}
+
+/** How deep inside an estero a point is (0 = outside, 1 = center); `margin` widens the shore. */
+function waterDepth(x: number, z: number, margin = 0) {
+  let depth = 0;
+  for (const w of WATERS) {
+    const d = Math.hypot(x - w.x, z - w.z);
+    if (d < w.r + margin) depth = Math.max(depth, 1 - d / (w.r + margin));
+  }
+  return depth;
+}
+
+/** Distance from a point to the dirt road. */
+function trailDistance(x: number, z: number) {
+  let best = Infinity;
+  for (const path of [TRAIL, TRAIL_BRANCH]) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const [ax, az] = path[i];
+      const [bx, bz] = path[i + 1];
+      const abx = bx - ax;
+      const abz = bz - az;
+      const t = THREE.MathUtils.clamp(((x - ax) * abx + (z - az) * abz) / (abx * abx + abz * abz), 0, 1);
+      best = Math.min(best, Math.hypot(x - (ax + abx * t), z - (az + abz * t)));
+    }
+  }
+  return best;
 }
