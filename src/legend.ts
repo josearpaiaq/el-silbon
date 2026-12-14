@@ -9,6 +9,8 @@ const OFFLINE_LEGEND =
 
 /** Asks the backend (AppSync → Lambda → Bedrock) to write the legend of this night. */
 export async function requestLegend(stats: RunStats, alias?: string): Promise<string> {
+  // Signed-in players call with their user pool token; guests with IAM (identity pool).
+  const authMode = alias ? "userPool" : "iam";
   try {
     const { data, errors } = await client.queries.generateLegend({
       lang: "es",
@@ -22,7 +24,7 @@ export async function requestLegend(stats: RunStats, alias?: string): Promise<st
       bones: stats.inventory.bones,
       aji: stats.inventory.aji,
       chaparro: stats.inventory.chaparro,
-    });
+    }, { authMode });
     if (errors?.length || !data) throw new Error(errors?.[0]?.message ?? "empty legend");
     return data;
   } catch (error) {

@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EndScreen } from "./EndScreen";
+import { AuthPanel, BookOfTheDeadPanel, LeaderboardPanel } from "./Panels";
+import { usePlayer } from "./player";
 import { FRAGMENTS } from "./game/content/fragments";
 import { Game, type GameStatus, type RunStats } from "./game/Game";
 
@@ -17,6 +19,9 @@ function App() {
   const [stats, setStats] = useState<RunStats | null>(null);
   const [fragment, setFragment] = useState<number | null>(null);
   const [codexSize, setCodexSize] = useState(() => Game.loadCodex().length);
+  const [panel, setPanel] = useState<"ranking" | "book" | "auth" | null>(null);
+  const closePanel = useCallback(() => setPanel(null), []);
+  const { player, signOut } = usePlayer();
 
   const setScreen = (next: Screen) => {
     screenRef.current = next;
@@ -47,6 +52,8 @@ function App() {
     gameRef.current?.reset();
     play();
   };
+  // From the menu: continue a fresh game, or start a new night after one has ended.
+  const playFromMenu = () => (stats ? retry() : play());
 
   return (
     <>
@@ -65,7 +72,7 @@ function App() {
       )}
 
       {screen === "menu" && (
-        <div className="overlay" onClick={play}>
+        <div className="overlay">
           <h1>El Silbón</h1>
           <p>Una noche en el llano</p>
           <p className="hint">Si lo oyes cerca, está lejos. Si lo oyes lejos... ya está aquí.</p>
@@ -79,7 +86,30 @@ function App() {
           <p className="hint">
             🎧 Usa audífonos · 📜 Leyenda descubierta: {codexSize}/{FRAGMENTS.length}
           </p>
-          <p className="cta">Click para empezar</p>
+          <div className="actions">
+            <button className="primary" onClick={playFromMenu}>
+              Jugar
+            </button>
+            <button onClick={() => setPanel("ranking")}>Ranking</button>
+            <button onClick={() => setPanel("book")}>Libro de los Muertos</button>
+          </div>
+          <p className="hint account">
+            {player ? (
+              <>
+                Jugando como <strong>{player.alias}</strong> ·{" "}
+                <button className="link" onClick={signOut}>
+                  Cerrar sesión
+                </button>
+              </>
+            ) : (
+              <>
+                Juegas como invitado ·{" "}
+                <button className="link" onClick={() => setPanel("auth")}>
+                  Iniciar sesión / Crear cuenta
+                </button>
+              </>
+            )}
+          </p>
         </div>
       )}
 
@@ -90,7 +120,19 @@ function App() {
         </div>
       )}
 
-      {screen === "ended" && stats && <EndScreen stats={stats} onRetry={retry} />}
+      {screen === "ended" && stats && (
+        <EndScreen
+          stats={stats}
+          player={player}
+          onRetry={retry}
+          onMenu={() => setScreen("menu")}
+          onRequestLogin={() => setPanel("auth")}
+        />
+      )}
+
+      {panel === "ranking" && <LeaderboardPanel signedIn={!!player} onClose={closePanel} />}
+      {panel === "book" && <BookOfTheDeadPanel signedIn={!!player} onClose={closePanel} />}
+      {panel === "auth" && <AuthPanel onClose={closePanel} />}
     </>
   );
 }
