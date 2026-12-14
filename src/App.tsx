@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { EndScreen } from "./EndScreen";
 import { FRAGMENTS } from "./game/content/fragments";
 import { Game, type GameStatus, type RunStats } from "./game/Game";
 
@@ -89,25 +90,7 @@ function App() {
         </div>
       )}
 
-      {screen === "ended" && stats && (
-        <div className={`overlay ${stats.won ? "won" : "dead"}`}>
-          <h1>{stats.won ? "Amaneció" : "Te encontró"}</h1>
-          {stats.won ? (
-            <p>
-              Sobreviviste a la noche.
-              {stats.allFragments && " Y conoces la leyenda completa."}
-            </p>
-          ) : (
-            <p>
-              A las {stats.clock}, {stats.place}.
-            </p>
-          )}
-          <p className="hint">
-            Puntos: {stats.score} · Fragmentos: {stats.fragments}/{FRAGMENTS.length} · Tiempo: {stats.survivedSeconds}s
-          </p>
-          <button onClick={retry}>Intentar otra noche</button>
-        </div>
-      )}
+      {screen === "ended" && stats && <EndScreen stats={stats} onRetry={retry} />}
     </>
   );
 }

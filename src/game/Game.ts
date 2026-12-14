@@ -55,6 +55,9 @@ export interface RunStats {
   fragments: number;
   allFragments: boolean;
   inventory: Inventory;
+  firesLit: number;
+  nightProgress: number; // 0..1
+  batteryEmpty: boolean;
 }
 
 export interface GameCallbacks {
@@ -391,6 +394,9 @@ export class Game {
       fragments,
       allFragments,
       inventory: { ...this.inventory },
+      firesLit: fires,
+      nightProgress: this.nightProgress,
+      batteryEmpty: this.battery === 0,
     });
     this.controls.unlock();
   }
