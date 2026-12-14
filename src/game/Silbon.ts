@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Circle } from "./World";
 
 export type SilbonState = "dormant" | "wander" | "stalk" | "chase";
 
@@ -11,16 +12,24 @@ const SPEED: Record<SilbonState, number> = {
 const HEARING_RADIUS_RUN = 45; // hears a running player this far
 const HEARING_RADIUS_WALK = 18;
 const HEARING_RADIUS_CROUCH = 6;
+const FLASHLIGHT_SIGHT = 32; // sees the flashlight beam this far
 const CHASE_DISTANCE = 16;
 const LOSE_DISTANCE = 40;
-const REPOSITION_DISTANCE = 70; // too far away: reappears closer, behind the player
+const REPOSITION_DISTANCE = 70; // too far away: reappears closer to the player
 export const CATCH_DISTANCE = 1.4;
 
 export type PlayerNoise = "crouch" | "walk" | "run" | "still";
 
+export interface SilbonContext {
+  noise: PlayerNoise;
+  flashlightOn: boolean;
+  speedMultiplier: number; // grows as the night advances
+  safeZones: Circle[]; // lit campfires / chapel: he cannot enter
+}
+
 /**
  * El Silbón: a tall, thin low-poly figure with a wide hat and a sack of bones.
- * Simple state machine: dormant → wander → stalk (heard you) → chase (close).
+ * Simple state machine: dormant → wander → stalk (heard/saw you) → chase (close).
  */
 export class Silbon {
   readonly mesh = new THREE.Group();
@@ -29,36 +38,61 @@ export class Silbon {
   private lastKnownPlayer = new THREE.Vector3();
   private dormantTime = 0;
 
-  constructor(private worldHalfSize: number) {
+  constructor(private worldLimit: number) {
     this.mesh.add(createSilbonMesh());
   }
 
   /** Places him far from the player and keeps him dormant for a few seconds. */
   reset(player: THREE.Vector3, dormantSeconds = 10) {
     this.placeAround(player, 55);
-    this.state = "dormant";
-    this.dormantTime = dormantSeconds;
+    this.freeze(dormantSeconds);
     this.pickWanderTarget();
   }
 
-  update(delta: number, player: THREE.Vector3, noise: PlayerNoise) {
-    const distance = this.distanceTo(player);
+  /** Stops him for a while (reading a fragment, hit by ají or the chaparro). */
+  freeze(seconds: number) {
+    this.state = "dormant";
+    this.dormantTime = seconds;
+  }
 
+  /** Pushes him away from a point (chaparro / ají). */
+  knockBack(from: THREE.Vector3, distance: number) {
+    const away = new THREE.Vector3(this.mesh.position.x - from.x, 0, this.mesh.position.z - from.z);
+    if (away.lengthSq() < 0.001) away.set(1, 0, 0);
+    away.normalize().multiplyScalar(distance);
+    this.mesh.position.add(away);
+    this.clampToWorld();
+  }
+
+  /** Something (a picked-up bone) calls him to the player's position. */
+  attract(player: THREE.Vector3) {
+    if (this.state === "dormant") return;
+    this.state = "stalk";
+    this.lastKnownPlayer.copy(player);
+  }
+
+  update(delta: number, player: THREE.Vector3, ctx: SilbonContext) {
     if (this.state === "dormant") {
       this.dormantTime -= delta;
       if (this.dormantTime <= 0) this.state = "wander";
       return;
     }
 
+    const distance = this.distanceTo(player);
     const hearing =
-      noise === "run" ? HEARING_RADIUS_RUN
-      : noise === "walk" ? HEARING_RADIUS_WALK
-      : noise === "crouch" ? HEARING_RADIUS_CROUCH
+      ctx.noise === "run" ? HEARING_RADIUS_RUN
+      : ctx.noise === "walk" ? HEARING_RADIUS_WALK
+      : ctx.noise === "crouch" ? HEARING_RADIUS_CROUCH
       : 0;
+    const perceived = distance < hearing || (ctx.flashlightOn && distance < FLASHLIGHT_SIGHT);
+    const playerSafe = ctx.safeZones.some((z) => Math.hypot(player.x - z.x, player.z - z.z) < z.r);
 
-    if (distance < CHASE_DISTANCE) {
+    if (playerSafe) {
+      if (this.state !== "wander") this.pickWanderTarget();
+      this.state = "wander";
+    } else if (distance < CHASE_DISTANCE) {
       this.state = "chase";
-    } else if (distance < hearing) {
+    } else if (perceived) {
       this.state = "stalk";
       this.lastKnownPlayer.copy(player);
     } else if (this.state === "chase" && distance > LOSE_DISTANCE) {
@@ -66,51 +100,65 @@ export class Silbon {
       this.lastKnownPlayer.copy(player);
     }
 
-    if (distance > REPOSITION_DISTANCE) {
+    if (distance > REPOSITION_DISTANCE && !playerSafe) {
       // Keeps the pressure on: he "appears" again somewhere around you.
       this.placeAround(player, 45);
       this.state = "wander";
     }
 
-    let goal: THREE.Vector3;
-    if (this.state === "chase") goal = player;
-    else if (this.state === "stalk") goal = this.lastKnownPlayer;
-    else goal = this.target;
-
+    const goal =
+      this.state === "chase" ? player
+      : this.state === "stalk" ? this.lastKnownPlayer
+      : this.target;
     const toGoal = new THREE.Vector3(goal.x - this.mesh.position.x, 0, goal.z - this.mesh.position.z);
-    const goalDistance = toGoal.length();
 
-    if (goalDistance < 1) {
+    if (toGoal.length() < 1) {
       if (this.state === "stalk") this.state = "wander";
       if (this.state === "wander") this.pickWanderTarget();
       return;
     }
 
     toGoal.normalize();
-    this.mesh.position.addScaledVector(toGoal, SPEED[this.state] * delta);
+    this.mesh.position.addScaledVector(toGoal, SPEED[this.state] * ctx.speedMultiplier * delta);
+    this.keepOutOf(ctx.safeZones);
     this.mesh.rotation.y = Math.atan2(toGoal.x, toGoal.z);
     // Subtle floating sway, more agitated while chasing.
-    const t = performance.now() / 1000;
     const sway = this.state === "chase" ? 0.12 : 0.05;
-    this.mesh.position.y = Math.sin(t * 2.2) * sway;
+    this.mesh.position.y = Math.sin(performance.now() / 1000 * 2.2) * sway;
   }
 
   distanceTo(point: THREE.Vector3) {
     return Math.hypot(point.x - this.mesh.position.x, point.z - this.mesh.position.z);
   }
 
+  private keepOutOf(zones: Circle[]) {
+    for (const z of zones) {
+      const dx = this.mesh.position.x - z.x;
+      const dz = this.mesh.position.z - z.z;
+      const d = Math.hypot(dx, dz);
+      if (d < z.r) {
+        const k = d > 0.001 ? z.r / d : 1;
+        this.mesh.position.x = z.x + dx * k;
+        this.mesh.position.z = z.z + dz * k;
+        if (this.state === "wander") this.pickWanderTarget();
+      }
+    }
+  }
+
   private placeAround(center: THREE.Vector3, radius: number) {
     const angle = Math.random() * Math.PI * 2;
-    const limit = this.worldHalfSize - 5;
-    this.mesh.position.set(
-      THREE.MathUtils.clamp(center.x + Math.cos(angle) * radius, -limit, limit),
-      0,
-      THREE.MathUtils.clamp(center.z + Math.sin(angle) * radius, -limit, limit),
-    );
+    this.mesh.position.set(center.x + Math.cos(angle) * radius, 0, center.z + Math.sin(angle) * radius);
+    this.clampToWorld();
+  }
+
+  private clampToWorld() {
+    const limit = this.worldLimit - 3;
+    this.mesh.position.x = THREE.MathUtils.clamp(this.mesh.position.x, -limit, limit);
+    this.mesh.position.z = THREE.MathUtils.clamp(this.mesh.position.z, -limit, limit);
   }
 
   private pickWanderTarget() {
-    const limit = this.worldHalfSize - 5;
+    const limit = this.worldLimit - 5;
     this.target.set((Math.random() * 2 - 1) * limit, 0, (Math.random() * 2 - 1) * limit);
   }
 }

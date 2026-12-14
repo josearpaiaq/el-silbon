@@ -1,32 +1,74 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
+import { FRAGMENTS } from "./content/fragments";
+import { ITEM_LABELS, Items, type Pickup } from "./Items";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
 import { WhistleAudio } from "./WhistleAudio";
+import { WORLD_LIMIT, World } from "./World";
 
 const WALK_SPEED = 4; // meters per second
 const RUN_SPEED = 6.5;
 const CROUCH_SPEED = 1.8;
 const EYE_HEIGHT = 1.7;
 const CROUCH_EYE_HEIGHT = 1.0;
+const PLAYER_RADIUS = 0.4;
 const STAMINA_SECONDS = 5; // full sprint duration
 const STAMINA_REGEN_PER_SECOND = 0.12;
-const WORLD_SIZE = 200;
+const NIGHT_SECONDS = 480; // 18:00 → 06:00 in 8 real minutes
+const BATTERY_SECONDS = 90; // full battery duration
+const REACH = 2.4; // pick-up / interaction distance
+const CHAPARRO_RANGE = 5;
+const FRAGMENT_READ_SECONDS = 8;
+const CODEX_KEY = "silbon.codex";
+
+const NIGHT_COLOR = new THREE.Color(0x0a0d1a);
+const DAWN_COLOR = new THREE.Color(0x6a5a7a);
+
+export interface Inventory {
+  matches: number;
+  kerosene: number;
+  aji: number;
+  chaparro: number; // remaining uses
+  bones: number;
+}
 
 export interface GameStatus {
+  clock: string;
   stamina: number; // 0..1
+  battery: number; // 0..1
+  flashlightOn: boolean;
+  inventory: Inventory;
+  fragments: number; // collected this night
+  firesLit: number;
+  prompt: string | null; // "E — ..." hint
+  message: string | null; // short feedback
   silbonState: SilbonState;
   silbonDistance: number;
 }
 
-export interface GameCallbacks {
-  onLockChange: (locked: boolean) => void;
-  onDeath: (stats: { survivedSeconds: number }) => void;
-  onStatus: (status: GameStatus) => void;
+export interface RunStats {
+  won: boolean;
+  survivedSeconds: number;
+  score: number;
+  clock: string;
+  place: string;
+  fragments: number;
+  allFragments: boolean;
+  inventory: Inventory;
 }
 
+export interface GameCallbacks {
+  onLockChange: (locked: boolean) => void;
+  onEnd: (stats: RunStats) => void;
+  onStatus: (status: GameStatus) => void;
+  onFragment: (index: number | null) => void; // null = close the reading panel
+}
+
+const emptyInventory = (): Inventory => ({ matches: 0, kerosene: 0, aji: 0, chaparro: 0, bones: 0 });
+
 /**
- * 3D world: a night-time plain (llano) with fog, moonlight, low-poly palm trees,
- * first-person movement (WASD, Shift run, C crouch) and El Silbón hunting the player.
+ * One night in the llano: first-person movement, items, campfires, the chapel,
+ * the night clock and El Silbón hunting the player.
  */
 export class Game {
   private renderer: THREE.WebGLRenderer;
@@ -36,12 +78,25 @@ export class Game {
   private clock = new THREE.Clock();
   private keys = new Set<string>();
   private frameId = 0;
-  private silbon = new Silbon(WORLD_SIZE / 2);
+  private world: World;
+  private items: Items;
+  private silbon = new Silbon(WORLD_LIMIT);
   private whistle = new WhistleAudio();
+  private flashlight = new THREE.SpotLight(0xfff1d0, 0, 38, 0.45, 0.5, 1.2);
+
+  // Night state
+  private alive = true;
+  private nightProgress = 0; // 0..1
+  private survivedSeconds = 0;
   private stamina = 1;
   private exhausted = false;
-  private alive = true;
-  private survivedSeconds = 0;
+  private battery = 1;
+  private flashlightOn = false;
+  private inventory = emptyInventory();
+  private fragmentsThisNight = new Set<number>();
+  private message: string | null = null;
+  private messageTimer = 0;
+  private readingTimer = 0;
   private statusTimer = 0;
 
   constructor(
@@ -51,6 +106,17 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
+
+    this.world = new World(this.scene);
+    this.items = new Items(this.scene, this.world);
+    this.scene.add(this.silbon.mesh);
+
+    // Flashlight attached to the camera.
+    this.scene.add(this.camera);
+    this.camera.add(this.flashlight);
+    this.flashlight.position.set(0.3, -0.2, 0);
+    this.camera.add(this.flashlight.target);
+    this.flashlight.target.position.set(0, 0, -1);
 
     this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("lock", () => {
@@ -62,11 +128,8 @@ export class Game {
       callbacks.onLockChange(false);
     });
 
-    this.buildWorld();
-    this.scene.add(this.silbon.mesh);
     this.reset();
     this.resize();
-
     window.addEventListener("resize", this.resize);
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
@@ -78,14 +141,32 @@ export class Game {
     this.controls.lock();
   }
 
+  /** Fragments ever read (persisted in the browser; later also in the player's account). */
+  static loadCodex(): number[] {
+    try {
+      return JSON.parse(localStorage.getItem(CODEX_KEY) ?? "[]");
+    } catch {
+      return [];
+    }
+  }
+
   /** Starts a new night. */
   reset() {
     this.camera.position.set(0, EYE_HEIGHT, 0);
     this.camera.rotation.set(0, 0, 0);
+    this.alive = true;
+    this.nightProgress = 0;
+    this.survivedSeconds = 0;
     this.stamina = 1;
     this.exhausted = false;
-    this.alive = true;
-    this.survivedSeconds = 0;
+    this.battery = 1;
+    this.setFlashlight(false);
+    this.inventory = emptyInventory();
+    this.fragmentsThisNight.clear();
+    this.message = null;
+    this.readingTimer = 0;
+    this.world.resetNight();
+    this.items.respawn(this.camera.position);
     this.silbon.reset(this.camera.position);
   }
 
@@ -100,78 +181,41 @@ export class Game {
     this.renderer.domElement.remove();
   }
 
-  private buildWorld() {
-    const night = new THREE.Color(0x0a0d1a);
-    this.scene.background = night;
-    this.scene.fog = new THREE.FogExp2(night, 0.045);
-
-    this.scene.add(new THREE.HemisphereLight(0x3a4a7a, 0x0b0b0b, 0.6));
-    const moon = new THREE.DirectionalLight(0x9fb4ff, 0.8);
-    moon.position.set(-30, 60, -20);
-    this.scene.add(moon);
-
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 64, 64),
-      new THREE.MeshLambertMaterial({ color: 0x2c3a1e, flatShading: true }),
-    );
-    ground.rotation.x = -Math.PI / 2;
-    // Gentle bumps for a low-poly look.
-    const pos = ground.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.random() * 0.3);
-    ground.geometry.computeVertexNormals();
-    this.scene.add(ground);
-
-    for (let i = 0; i < 80; i++) {
-      const palm = this.createPalm();
-      palm.position.set(
-        (Math.random() - 0.5) * WORLD_SIZE * 0.9,
-        0,
-        (Math.random() - 0.5) * WORLD_SIZE * 0.9,
-      );
-      palm.rotation.y = Math.random() * Math.PI * 2;
-      this.scene.add(palm);
-    }
-  }
-
-  private createPalm(): THREE.Group {
-    const palm = new THREE.Group();
-    const height = 5 + Math.random() * 3;
-    const trunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.15, 0.25, height, 6),
-      new THREE.MeshLambertMaterial({ color: 0x4a3626, flatShading: true }),
-    );
-    trunk.position.y = height / 2;
-    palm.add(trunk);
-
-    const leafMaterial = new THREE.MeshLambertMaterial({ color: 0x1f4a24, flatShading: true });
-    for (let i = 0; i < 6; i++) {
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.4, 3, 4), leafMaterial);
-      leaf.position.y = height;
-      leaf.rotation.z = Math.PI / 2.6;
-      const pivot = new THREE.Group();
-      pivot.rotation.y = (i / 6) * Math.PI * 2;
-      pivot.add(leaf);
-      leaf.position.x = 1.3;
-      palm.add(pivot);
-    }
-    return palm;
-  }
-
   private loop = () => {
     this.frameId = requestAnimationFrame(this.loop);
     const delta = Math.min(this.clock.getDelta(), 0.1);
+    const time = this.clock.elapsedTime;
     const playing = this.controls.isLocked && this.alive;
 
-    if (playing) {
-      this.survivedSeconds += delta;
-      const noise = this.move(delta);
-      this.silbon.update(delta, this.camera.position, noise);
-      if (this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.die();
-    }
+    if (playing) this.tick(delta);
+    this.world.update(time);
+    this.items.update(time);
     this.whistle.update(this.camera, this.silbon.mesh.position, playing && this.silbon.state !== "dormant");
     this.reportStatus(delta);
     this.renderer.render(this.scene, this.camera);
   };
+
+  private tick(delta: number) {
+    this.survivedSeconds += delta;
+    const allFiresLit = this.world.chapelLit;
+    this.nightProgress = Math.min(1, this.nightProgress + (delta / NIGHT_SECONDS) * (allFiresLit ? 2 : 1));
+    this.updateSky();
+
+    const noise = this.move(delta);
+    this.updateFlashlight(delta);
+    this.silbon.update(delta, this.camera.position, {
+      noise,
+      flashlightOn: this.flashlightOn,
+      speedMultiplier: 1 + this.nightProgress * 0.3,
+      safeZones: this.world.safeZones(),
+    });
+
+    if (this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
+    if (this.nightProgress >= 1) this.end(true);
+
+    if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
+    if (this.readingTimer > 0 && (this.readingTimer -= delta) <= 0) this.callbacks.onFragment(null);
+  }
 
   private move(delta: number): PlayerNoise {
     const forward = Number(this.keys.has("KeyW")) - Number(this.keys.has("KeyS"));
@@ -192,26 +236,175 @@ export class Game {
 
     const speed = running ? RUN_SPEED : crouching ? CROUCH_SPEED : WALK_SPEED;
     const step = speed * delta;
-    // Normalize so diagonal movement is not faster.
-    const length = Math.hypot(forward, right) || 1;
+    const length = Math.hypot(forward, right) || 1; // diagonal movement is not faster
     this.controls.moveForward((forward / length) * step);
     this.controls.moveRight((right / length) * step);
 
     const p = this.camera.position;
-    const limit = WORLD_SIZE / 2 - 2;
-    p.x = THREE.MathUtils.clamp(p.x, -limit, limit);
-    p.z = THREE.MathUtils.clamp(p.z, -limit, limit);
-    const targetEye = crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT;
-    p.y = THREE.MathUtils.lerp(p.y, targetEye, Math.min(1, delta * 10));
+    this.world.resolveCollision(p, PLAYER_RADIUS);
+    p.y = THREE.MathUtils.lerp(p.y, crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT, Math.min(1, delta * 10));
 
     if (!moving) return "still";
     return running ? "run" : crouching ? "crouch" : "walk";
   }
 
-  private die() {
+  private updateFlashlight(delta: number) {
+    if (!this.flashlightOn) return;
+    this.battery = Math.max(0, this.battery - delta / BATTERY_SECONDS);
+    if (this.battery === 0) {
+      this.setFlashlight(false);
+      this.say("La linterna se quedó sin batería");
+    } else if (this.battery < 0.15) {
+      // Low battery flicker.
+      this.flashlight.intensity = Math.random() < 0.1 ? 5 : 40;
+    }
+  }
+
+  private setFlashlight(on: boolean) {
+    this.flashlightOn = on;
+    this.flashlight.intensity = on ? 40 : 0;
+  }
+
+  private updateSky() {
+    // The last 15% of the night slowly turns into dawn.
+    const dawn = THREE.MathUtils.clamp((this.nightProgress - 0.85) / 0.15, 0, 1);
+    const color = NIGHT_COLOR.clone().lerp(DAWN_COLOR, dawn);
+    this.scene.background = color;
+    (this.scene.fog as THREE.FogExp2).color.copy(color);
+  }
+
+  // ---------------------------------------------------------------- interaction
+
+  /** What E would do right now (for the HUD prompt). */
+  private currentAction(): { label: string; run: () => void } | null {
+    const p = this.camera.position;
+    const item = this.items.nearest(p, REACH);
+    if (item) return { label: `E — recoger ${ITEM_LABELS[item.kind]}`, run: () => this.pickUp(item) };
+
+    const fire = this.world.campfires.find((f) => !f.lit && f.position.distanceTo(p) < REACH + 1);
+    if (fire) {
+      return {
+        label: "E — encender la fogata (fósforos + kerosene)",
+        run: () => {
+          if (this.inventory.matches === 0) return this.say("Necesitas fósforos");
+          if (this.inventory.kerosene === 0) return this.say("Necesitas kerosene");
+          this.inventory.kerosene--;
+          fire.ignite();
+          const lit = this.world.campfires.filter((f) => f.lit).length;
+          if (lit === this.world.campfires.length) {
+            this.world.lightChapel();
+            this.say("Las velas de la capilla se encendieron. La noche pasa más rápido.");
+          } else {
+            this.say(`Fogata encendida (${lit}/${this.world.campfires.length}). Aquí no puede entrar.`);
+          }
+        },
+      };
+    }
+    return null;
+  }
+
+  private pickUp(item: Pickup) {
+    this.items.take(item);
+    switch (item.kind) {
+      case "matches":
+        this.inventory.matches++;
+        break;
+      case "kerosene":
+        this.inventory.kerosene++;
+        break;
+      case "aji":
+        this.inventory.aji++;
+        break;
+      case "chaparro":
+        this.inventory.chaparro += 2;
+        break;
+      case "battery":
+        this.battery = Math.min(1, this.battery + 0.5);
+        break;
+      case "bone":
+        this.inventory.bones++;
+        this.silbon.attract(this.camera.position);
+        this.say("Algo en la oscuridad ha oído el hueso...");
+        return;
+      case "fragment":
+        this.readFragment(item.fragmentIndex!);
+        return;
+    }
+    this.say(`Recogiste ${ITEM_LABELS[item.kind]}`);
+  }
+
+  private readFragment(index: number) {
+    this.fragmentsThisNight.add(index);
+    const codex = new Set(Game.loadCodex());
+    codex.add(index);
+    try {
+      localStorage.setItem(CODEX_KEY, JSON.stringify([...codex]));
+    } catch {
+      // Storage unavailable (private mode): the codex just won't persist.
+    }
+    this.silbon.freeze(FRAGMENT_READ_SECONDS - 2);
+    this.readingTimer = FRAGMENT_READ_SECONDS;
+    this.callbacks.onFragment(index);
+  }
+
+  private useChaparro() {
+    if (this.inventory.chaparro === 0) return this.say("No tienes chaparro");
+    if (this.silbon.distanceTo(this.camera.position) > CHAPARRO_RANGE) return this.say("Está demasiado lejos");
+    this.inventory.chaparro--;
+    this.silbon.knockBack(this.camera.position, 25);
+    this.silbon.freeze(3);
+    this.say("¡Chaparrazo! Huyó al llano.");
+  }
+
+  private caught() {
+    if (this.inventory.aji > 0) {
+      this.inventory.aji--;
+      this.silbon.knockBack(this.camera.position, 20);
+      this.silbon.freeze(5);
+      this.say("¡El ají lo hizo retroceder!");
+      return;
+    }
+    this.end(false);
+  }
+
+  private end(won: boolean) {
+    if (!this.alive) return; // caught and dawn in the same frame
     this.alive = false;
-    this.callbacks.onDeath({ survivedSeconds: Math.round(this.survivedSeconds) });
+    this.callbacks.onFragment(null);
+    const fragments = this.fragmentsThisNight.size;
+    const allFragments = fragments === FRAGMENTS.length;
+    const fires = this.world.campfires.filter((f) => f.lit).length;
+    const score =
+      Math.round(this.survivedSeconds) +
+      fragments * 100 +
+      this.inventory.bones * 50 +
+      fires * 150 +
+      (won ? 1000 : 0) +
+      (won && allFragments ? 2000 : 0);
+
+    this.callbacks.onEnd({
+      won,
+      survivedSeconds: Math.round(this.survivedSeconds),
+      score,
+      clock: this.clockString(),
+      place: this.world.describePlace(this.camera.position),
+      fragments,
+      allFragments,
+      inventory: { ...this.inventory },
+    });
     this.controls.unlock();
+  }
+
+  private say(text: string) {
+    this.message = text;
+    this.messageTimer = 3;
+  }
+
+  private clockString() {
+    const totalMinutes = 18 * 60 + Math.floor(this.nightProgress * 12 * 60);
+    const h = Math.floor(totalMinutes / 60) % 24;
+    const m = totalMinutes % 60;
+    return `${String(h).padStart(2, "0")}:${String(m - (m % 10)).padStart(2, "0")}`;
   }
 
   /** Throttled HUD updates (React does not need 60 updates per second). */
@@ -220,7 +413,15 @@ export class Game {
     if (this.statusTimer < 0.1) return;
     this.statusTimer = 0;
     this.callbacks.onStatus({
+      clock: this.clockString(),
       stamina: this.stamina,
+      battery: this.battery,
+      flashlightOn: this.flashlightOn,
+      inventory: { ...this.inventory },
+      fragments: this.fragmentsThisNight.size,
+      firesLit: this.world.campfires.filter((f) => f.lit).length,
+      prompt: this.alive ? (this.currentAction()?.label ?? null) : null,
+      message: this.message,
       silbonState: this.silbon.state,
       silbonDistance: this.silbon.distanceTo(this.camera.position),
     });
@@ -233,6 +434,16 @@ export class Game {
     this.camera.updateProjectionMatrix();
   };
 
-  private onKeyDown = (e: KeyboardEvent) => this.keys.add(e.code);
+  private onKeyDown = (e: KeyboardEvent) => {
+    this.keys.add(e.code);
+    if (!this.controls.isLocked || !this.alive || e.repeat) return;
+    if (e.code === "KeyE") this.currentAction()?.run();
+    if (e.code === "KeyF") {
+      if (this.battery > 0) this.setFlashlight(!this.flashlightOn);
+      else this.say("Sin batería");
+    }
+    if (e.code === "KeyQ") this.useChaparro();
+  };
+
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
 }

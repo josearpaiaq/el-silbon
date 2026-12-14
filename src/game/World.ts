@@ -1,0 +1,272 @@
+import * as THREE from "three";
+
+export const WORLD_SIZE = 200;
+export const WORLD_LIMIT = WORLD_SIZE / 2 - 2;
+
+/** Circle on the ground (x, z) — used for colliders and safe zones. */
+export interface Circle {
+  x: number;
+  z: number;
+  r: number;
+}
+
+interface Box {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export class Campfire {
+  lit = false;
+  readonly group = new THREE.Group();
+  private light = new THREE.PointLight(0xff8a3a, 0, 22, 1.6);
+  private flame: THREE.Mesh;
+
+  constructor(readonly position: THREE.Vector3) {
+    this.group.position.copy(position);
+    const stone = new THREE.MeshLambertMaterial({ color: 0x55524c, flatShading: true });
+    for (let i = 0; i < 8; i++) {
+      const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), stone);
+      const a = (i / 8) * Math.PI * 2;
+      s.position.set(Math.cos(a) * 0.7, 0.1, Math.sin(a) * 0.7);
+      this.group.add(s);
+    }
+    const wood = new THREE.MeshLambertMaterial({ color: 0x3d2a1a, flatShading: true });
+    for (let i = 0; i < 3; i++) {
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.1, 5), wood);
+      log.rotation.z = Math.PI / 2;
+      log.rotation.y = (i / 3) * Math.PI;
+      log.position.y = 0.12;
+      this.group.add(log);
+    }
+    this.flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.35, 1, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffa040 }),
+    );
+    this.flame.position.y = 0.6;
+    this.flame.visible = false;
+    this.light.position.y = 1.2;
+    this.group.add(this.flame, this.light);
+  }
+
+  ignite() {
+    this.lit = true;
+    this.flame.visible = true;
+  }
+
+  extinguish() {
+    this.lit = false;
+    this.flame.visible = false;
+    this.light.intensity = 0;
+  }
+
+  update(time: number) {
+    if (!this.lit) return;
+    const flicker = 0.85 + Math.sin(time * 13) * 0.08 + Math.sin(time * 7.3) * 0.07;
+    this.light.intensity = 25 * flicker;
+    this.flame.scale.set(1, flicker * 1.1, 1);
+  }
+}
+
+/**
+ * The llano map: fixed landmarks (chapel, houses, campfires) so players can orient,
+ * random palm trees, simple colliders and place names (used later by the AI legend).
+ */
+export class World {
+  readonly campfires: Campfire[] = [];
+  readonly chapelPosition = new THREE.Vector3(0, 0, -72);
+  readonly housePositions = [
+    new THREE.Vector3(-52, 0, 18),
+    new THREE.Vector3(56, 0, 34),
+    new THREE.Vector3(42, 0, -28),
+    new THREE.Vector3(-38, 0, -46),
+  ];
+  chapelLit = false;
+  private circles: Circle[] = [];
+  private boxes: Box[] = [];
+  private chapelLight = new THREE.PointLight(0xffd27a, 0, 30, 1.5);
+
+  constructor(private scene: THREE.Scene) {
+    this.buildSkyAndGround();
+    this.buildChapel();
+    this.housePositions.forEach((p, i) => this.buildHouse(p, i * 1.3));
+    for (const p of [new THREE.Vector3(-72, 0, -8), new THREE.Vector3(68, 0, -62), new THREE.Vector3(18, 0, 72)]) {
+      const fire = new Campfire(p);
+      this.campfires.push(fire);
+      this.scene.add(fire.group);
+      this.circles.push({ x: p.x, z: p.z, r: 0.9 });
+    }
+    this.buildPalms(90);
+  }
+
+  /** Called when the 3 campfires are lit: the chapel candles light up and it becomes a refuge. */
+  lightChapel() {
+    this.chapelLit = true;
+    this.chapelLight.intensity = 30;
+  }
+
+  /** Every night starts with all campfires and the chapel unlit. */
+  resetNight() {
+    this.campfires.forEach((f) => f.extinguish());
+    this.chapelLit = false;
+    this.chapelLight.intensity = 0;
+  }
+
+  /** Zones El Silbón cannot enter. */
+  safeZones(): Circle[] {
+    const zones: Circle[] = this.campfires
+      .filter((f) => f.lit)
+      .map((f) => ({ x: f.position.x, z: f.position.z, r: 6 }));
+    if (this.chapelLit) zones.push({ x: this.chapelPosition.x, z: this.chapelPosition.z, r: 11 });
+    return zones;
+  }
+
+  update(time: number) {
+    this.campfires.forEach((f) => f.update(time));
+    if (this.chapelLit) this.chapelLight.intensity = 30 * (0.9 + Math.sin(time * 5) * 0.1);
+  }
+
+  /** Pushes a point (player) out of solid objects. */
+  resolveCollision(p: THREE.Vector3, radius: number) {
+    for (const c of this.circles) {
+      const dx = p.x - c.x;
+      const dz = p.z - c.z;
+      const d = Math.hypot(dx, dz);
+      const min = c.r + radius;
+      if (d < min && d > 0.0001) {
+        p.x = c.x + (dx / d) * min;
+        p.z = c.z + (dz / d) * min;
+      }
+    }
+    for (const b of this.boxes) {
+      const cx = THREE.MathUtils.clamp(p.x, b.minX, b.maxX);
+      const cz = THREE.MathUtils.clamp(p.z, b.minZ, b.maxZ);
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d < radius) {
+        if (d > 0.0001) {
+          p.x = cx + (dx / d) * radius;
+          p.z = cz + (dz / d) * radius;
+        } else {
+          p.x = p.x < (b.minX + b.maxX) / 2 ? b.minX - radius : b.maxX + radius;
+        }
+      }
+    }
+    p.x = THREE.MathUtils.clamp(p.x, -WORLD_LIMIT, WORLD_LIMIT);
+    p.z = THREE.MathUtils.clamp(p.z, -WORLD_LIMIT, WORLD_LIMIT);
+  }
+
+  /** True if a point is free of solid objects (with some margin). */
+  isFree(x: number, z: number, margin: number) {
+    if (this.circles.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + margin)) return false;
+    return !this.boxes.some(
+      (b) => x > b.minX - margin && x < b.maxX + margin && z > b.minZ - margin && z < b.maxZ + margin,
+    );
+  }
+
+  /** Human-readable place name, e.g. for the death legend. */
+  describePlace(p: THREE.Vector3): string {
+    if (p.distanceTo(this.chapelPosition) < 18) return "cerca de la capilla";
+    if (this.housePositions.some((h) => h.distanceTo(p) < 12)) return "junto a una casa abandonada";
+    if (this.campfires.some((f) => f.position.distanceTo(p) < 10)) return "junto a una fogata";
+    return "en medio del llano abierto";
+  }
+
+  private buildSkyAndGround() {
+    const night = new THREE.Color(0x0a0d1a);
+    this.scene.background = night;
+    this.scene.fog = new THREE.FogExp2(night, 0.045);
+    this.scene.add(new THREE.HemisphereLight(0x3a4a7a, 0x0b0b0b, 0.6));
+    const moon = new THREE.DirectionalLight(0x9fb4ff, 0.8);
+    moon.position.set(-30, 60, -20);
+    this.scene.add(moon);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 64, 64),
+      new THREE.MeshLambertMaterial({ color: 0x2c3a1e, flatShading: true }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    const pos = ground.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.random() * 0.3);
+    ground.geometry.computeVertexNormals();
+    this.scene.add(ground);
+  }
+
+  private buildChapel() {
+    const p = this.chapelPosition;
+    const chapel = new THREE.Group();
+    chapel.position.copy(p);
+    const wall = new THREE.MeshLambertMaterial({ color: 0xb9b2a0, flatShading: true });
+    const roof = new THREE.MeshLambertMaterial({ color: 0x6b3a2a, flatShading: true });
+    const dark = new THREE.MeshBasicMaterial({ color: 0x050505 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 11), wall);
+    body.position.y = 2.5;
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0, 6, 3, 4, 1), roof);
+    top.rotation.y = Math.PI / 4;
+    top.scale.set(1, 1, 1.4);
+    top.position.y = 6.5;
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.6, 9, 2.6), wall);
+    tower.position.set(0, 4.5, 6.2);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.6, 0.2), wall);
+    crossV.position.set(0, 10, 6.2);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1, 0.2, 0.2), wall);
+    crossH.position.set(0, 10.3, 6.2);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 3), dark);
+    door.position.set(0, 1.5, 7.52);
+    this.chapelLight.position.set(0, 2.5, 9);
+    chapel.add(body, top, tower, crossV, crossH, door, this.chapelLight);
+    this.scene.add(chapel);
+    this.boxes.push({ minX: p.x - 4, maxX: p.x + 4, minZ: p.z - 5.5, maxZ: p.z + 7.5 });
+  }
+
+  private buildHouse(p: THREE.Vector3, rotation: number) {
+    const house = new THREE.Group();
+    house.position.copy(p);
+    const wall = new THREE.MeshLambertMaterial({ color: 0x8a6e4e, flatShading: true });
+    const thatch = new THREE.MeshLambertMaterial({ color: 0x4d4128, flatShading: true });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5, 2.8, 5), wall);
+    body.position.y = 1.4;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.4, 4), thatch);
+    roof.rotation.y = Math.PI / 4 + rotation;
+    roof.position.y = 4;
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+    door.position.set(0, 1, 2.51);
+    house.add(body, roof, door);
+    this.scene.add(house);
+    this.boxes.push({ minX: p.x - 2.5, maxX: p.x + 2.5, minZ: p.z - 2.5, maxZ: p.z + 2.5 });
+  }
+
+  private buildPalms(count: number) {
+    const trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x4a3626, flatShading: true });
+    const leafMaterial = new THREE.MeshLambertMaterial({ color: 0x1f4a24, flatShading: true });
+    let placed = 0;
+    while (placed < count) {
+      const x = (Math.random() - 0.5) * WORLD_SIZE * 0.92;
+      const z = (Math.random() - 0.5) * WORLD_SIZE * 0.92;
+      if (Math.hypot(x, z) < 6 || !this.isFree(x, z, 4)) continue;
+
+      const palm = new THREE.Group();
+      const height = 5 + Math.random() * 3;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, height, 6), trunkMaterial);
+      trunk.position.y = height / 2;
+      palm.add(trunk);
+      for (let i = 0; i < 6; i++) {
+        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.4, 3, 4), leafMaterial);
+        leaf.position.set(1.3, height, 0);
+        leaf.rotation.z = Math.PI / 2.6;
+        const pivot = new THREE.Group();
+        pivot.rotation.y = (i / 6) * Math.PI * 2;
+        pivot.add(leaf);
+        palm.add(pivot);
+      }
+      palm.position.set(x, 0, z);
+      palm.rotation.y = Math.random() * Math.PI * 2;
+      this.scene.add(palm);
+      this.circles.push({ x, z, r: 0.3 });
+      placed++;
+    }
+  }
+}

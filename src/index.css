@@ -52,28 +52,130 @@ body,
   cursor: pointer;
 }
 
-.hud {
+.overlay.won {
+  background: rgba(60, 45, 70, 0.75);
+  cursor: default;
+}
+
+.overlay .goal {
+  max-width: 520px;
+  line-height: 1.5;
+  opacity: 0.85;
+}
+
+.overlay .cta {
+  margin-top: 1.5rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+
+.hud-top,
+.hud-inventory,
+.hud-bottom,
+.prompt,
+.message {
   position: fixed;
+  pointer-events: none;
+  text-shadow: 0 0 6px #000;
+}
+
+.hud-top {
+  top: 16px;
+  right: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+
+.hud-top .clock {
+  font-size: 1.6rem;
+  letter-spacing: 0.1em;
+}
+
+.hud-inventory {
+  top: 16px;
+  left: 20px;
+  display: flex;
+  gap: 14px;
+  font-size: 0.9rem;
+}
+
+.hud-inventory .off {
+  opacity: 0.25;
+}
+
+.prompt {
+  top: 58%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.95rem;
+}
+
+.message {
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-style: italic;
+  white-space: nowrap;
+}
+
+.hud-bottom {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  pointer-events: none;
-  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 
-.stamina {
+.bar {
   width: 200px;
   height: 4px;
   background: rgba(255, 255, 255, 0.15);
 }
 
-.stamina div {
+.bar div {
   height: 100%;
   background: rgba(232, 226, 208, 0.7);
 }
 
+.bar.battery div {
+  background: rgba(90, 200, 224, 0.7);
+}
+
 .debug {
-  margin-top: 8px;
   font: 12px monospace;
   opacity: 0.7;
+}
+
+.fragment {
+  position: fixed;
+  left: 50%;
+  bottom: 80px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  padding: 20px 24px;
+  background: rgba(20, 16, 10, 0.85);
+  border: 1px solid rgba(243, 230, 184, 0.4);
+  pointer-events: none;
+}
+
+.fragment .note {
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+.fragment h2 {
+  margin: 6px 0 10px;
+}
+
+.fragment p {
+  margin: 0;
+  line-height: 1.5;
 }
