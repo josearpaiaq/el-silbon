@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@aws-amplify/ui-react": "~6.13.2",
+    "@aws-sdk/client-bedrock-runtime": "^3.1189.0",
     "aws-amplify": "~6.15.10",
     "react": "~18.3.1",
     "react-dom": "~18.3.1",
@@ -26,6 +27,8 @@
     "@eslint/compat": "~2.0.1",
     "@eslint/eslintrc": "~3.3.3",
     "@eslint/js": "~9.39.2",
+    "@types/aws-lambda": "^8.10.165",
+    "@types/node": "^22.20.8",
     "@types/react": "~18.3.27",
     "@types/react-dom": "~18.3.7",
     "@types/three": "^0.170.0",
