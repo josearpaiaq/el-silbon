@@ -1,0 +1,29 @@
+/* Controls and items reference (menu and pause). */
+.help {
+  display: flex;
+  gap: 40px;
+  text-align: left;
+  font-size: 0.85rem;
+  opacity: 0.85;
+  margin: 8px 0 20px;
+  line-height: 1.55;
+}
+
+.help h3 {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  opacity: 0.6;
+  margin: 0 0 6px;
+}
+
+.help kbd {
+  display: inline-block;
+  min-width: 2.6em;
+  padding: 0 6px;
+  border: 1px solid rgba(232, 220, 196, 0.4);
+  border-radius: 3px;
+  text-align: center;
+  font-family: inherit;
+  font-size: 0.75rem;
+}

@@ -1,4 +1,4 @@
-import { getLang } from "../i18n";
+import { getLang } from "../../core/i18n";
 
 /**
  * In-game sounds that are not the whistle: the llano ambience loop,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { type Key, getLang, t } from "./i18n";
-import { getSettings } from "./settings";
+import { type Key, getLang, t } from "../../core/i18n";
+import { getSettings } from "../../core/settings";
 
 const FADE_MS = 900;
 

@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { FRAGMENT_COUNT } from "./game/content/fragments";
-import type { RunStats } from "./game/Game";
-import { NIGHT_COUNT } from "./game/nights";
-import { endingAudioUrl, pickEnding } from "./game/endings";
-import { t } from "./i18n";
-import { requestLegend } from "./legend";
-import type { Player } from "./player";
-import { saveNight } from "./records";
-import { getSettings } from "./settings";
+import { FRAGMENT_COUNT } from "../../game/data/fragments";
+import type { RunStats } from "../../game/Game";
+import { NIGHT_COUNT } from "../../game/data/nights";
+import { endingAudioUrl, pickEnding } from "../../game/data/endings";
+import { t } from "../../core/i18n";
+import { requestLegend } from "../../services/legend";
+import type { Player } from "../../services/player";
+import { saveNight } from "../../services/records";
+import { getSettings } from "../../core/settings";
 
 const TYPE_MS = 35; // typewriter speed
 

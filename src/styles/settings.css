@@ -1,0 +1,51 @@
+/* Settings panel */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+  padding: 0.4rem 0;
+}
+
+.settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.settings label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.settings input[type="range"] {
+  width: 100%;
+  accent-color: #e8e2d0;
+}
+
+.settings input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #e8e2d0;
+}
+
+.settings .segmented {
+  display: flex;
+  gap: 8px;
+}
+
+.settings .segmented button {
+  flex: 1;
+  padding: 0.5rem;
+  border: 1px solid rgba(232, 226, 208, 0.3);
+  background: transparent;
+  color: #e8e2d0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.settings .segmented button.active {
+  background: #e8e2d0;
+  color: #0b0907;
+}

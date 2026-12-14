@@ -1,0 +1,37 @@
+.overlay.end .legend {
+  max-width: 620px;
+  min-height: 7.5em;
+  padding: 0 16px;
+  font-size: 1.15rem;
+  line-height: 1.6;
+  font-style: italic;
+}
+
+.overlay.end .writing {
+  opacity: 0.5;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.overlay.won {
+  background: rgba(60, 45, 70, 0.75);
+  cursor: default;
+}
+
+.overlay .goal {
+  max-width: 520px;
+  line-height: 1.5;
+  opacity: 0.85;
+}
+
+.overlay .cta {
+  margin-top: 1.5rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}

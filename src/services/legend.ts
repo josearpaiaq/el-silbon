@@ -1,7 +1,7 @@
 import { generateClient } from "aws-amplify/data";
-import type { Schema } from "../amplify/data/resource";
-import type { RunStats } from "./game/Game";
-import { getLang, t } from "./i18n";
+import type { Schema } from "../../amplify/data/resource";
+import type { RunStats } from "../game/Game";
+import { getLang, t } from "../core/i18n";
 
 const client = generateClient<Schema>();
 
