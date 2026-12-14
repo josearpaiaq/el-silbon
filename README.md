@@ -69,8 +69,16 @@ Hay varios juegos indie sobre el Silbón. Todos son descargables para Windows y 
 | 🪢 Chaparro (látigo) | Lo empuja hacia atrás (2 usos) | Lo castigaron con chaparro |
 | 🔦 Linterna + baterías | Ver; la batería se agota | — |
 | 🔥 Fósforos / kerosene | Encender fogatas y velas (objetivo) | — |
-| 📜 Fragmentos del diario del abuelo | Desbloquean el códice de la leyenda (coleccionable) | Educativo |
+| 📜 Fragmentos de la leyenda (7) | Cuentan la leyenda y enseñan reglas de supervivencia (ver §3b) | Las 7 notas del silbido |
 | 🦴 Hueso | ⚠️ Recogerlo lo atrae más rápido (riesgo/recompensa: da puntos extra) | El saco de huesos del padre |
+
+### 3b. Fragmentos de la leyenda (coleccionables)
+- Hay **7 fragmentos**, uno por cada nota del silbido (do → si), escondidos por el mapa. Su posición cambia en cada noche. El texto está en [docs/LEYENDA.md](docs/LEYENDA.md).
+- Al recoger uno se pausa la persecución unos segundos: el texto aparece en pantalla con una **narración corta pre-grabada** (misma voz que los finales).
+- Varios fragmentos **revelan mecánicas**: que el chaparro, el ají y los perros lo espantan, que los huesos lo atraen, cómo funciona el silbido y qué es el conteo. Aprender la leyenda te ayuda a sobrevivir.
+- **Códice persistente**: los fragmentos que has leído quedan guardados entre noches (en tu cuenta si iniciaste sesión, o en el navegador si juegas como invitado). Así siempre puedes releerlos desde el menú.
+- **Final verdadero**: si reúnes **los 7 en una sola noche y sobrevives al amanecer**, escuchas la leyenda completa narrada de principio a fin y desbloqueas un final especial. Con poco tiempo y mucho riesgo, es el reto para jugadores expertos.
+- Puntos: cada fragmento suma al ranking, y conseguir los 7 en una noche da un bonus.
 
 ### 4. Zonas seguras
 - **Casas con perro**: el Silbón no entra mientras el perro ladre, pero el perro se cansa (temporizador).
@@ -91,15 +99,22 @@ Si te escondes demasiado tiempo en una casa, oyes el saco caer en la puerta y **
 
 ---
 
-## La leyenda al morir (Bedrock + Polly)
+## La leyenda al morir (voz pre-grabada + texto de Bedrock)
 
-1. Mueres y el cliente envía las estadísticas de la partida: hora del reloj, lugar, objetos, distancia recorrida, fragmentos encontrados e idioma.
-2. Una **Lambda** llama a **Bedrock** (modelo rápido, p. ej. Claude Haiku) con un prompt de "cuentacuentos llanero": unas 120 palabras, en 2ª persona y en el idioma del jugador.
-3. La misma Lambda llama a **Amazon Polly** (voz neural en español o inglés) y guarda el MP3 en **S3**.
-4. Se devuelve el texto y la URL del audio, y la pantalla de muerte lo reproduce sobre una música de arpa llanera.
-5. Si el jugador está autenticado, se guarda en el **Libro de los Muertos** (DynamoDB).
+La pantalla de muerte combina dos capas:
 
-> Bedrock no sintetiza voz; para eso usamos **Polly**, que se integra con la misma Lambda.
+**1. Narración tenebrosa pre-grabada (Polly, una sola vez y fuera del juego)**
+- Hay ~6 finales según **cómo** moriste (en el llano abierto, durante el conteo en la puerta, por recoger un hueso, cerca de la capilla, sin linterna, casi al amanecer), cada uno en ES y EN.
+- Se generan con `tools/generate-endings.sh`: voz **estándar** de Polly con susurro y tono grave (SSML), más eco y filtro con ffmpeg.
+- Quedan como MP3 estáticos en `public/audio/endings/`, así que no hay costo en ejecución.
+
+**2. Tu leyenda personal, escrita en vivo (Bedrock)**
+- El cliente envía las estadísticas de la partida: hora del reloj, lugar, objetos, distancia, fragmentos e idioma.
+- Una **Lambda** llama a **Bedrock** (modelo rápido) con un prompt de "cuentacuentos llanero": unas 100 palabras en 2ª persona.
+- El texto aparece letra por letra **mientras suena** la narración pre-grabada.
+- Si el jugador está autenticado, se guarda en el **Libro de los Muertos** (DynamoDB).
+
+> **¿Por qué Bedrock en vivo si el audio es pre-grabado?** El audio es genérico (6 tipos de muerte), mientras que el texto usa **los datos únicos de tu partida** (tu alias, la hora exacta, qué llevabas, cuántos fragmentos encontraste). Eso no se puede pre-generar. Además es lo que alimenta el Libro de los Muertos y cuesta ~0,2 ¢ por muerte.
 
 ---
 
@@ -113,10 +128,9 @@ Navegador (Vite + Three.js)
    ├─ AppSync + DynamoDB (Amplify Data)
    │     ├─ Run       → ranking (noches sobrevividas, tiempo, puntuación)
    │     └─ Legend    → Libro de los Muertos (texto, audioKey, idioma, fecha)
-   └─ Lambda (Amplify Function) "generateLegend"
-         ├─ Bedrock  → texto de la leyenda
-         ├─ Polly    → MP3 narrado
-         └─ S3 (Amplify Storage) → audios
+   ├─ Lambda (Amplify Function) "generateLegend"
+   │     └─ Bedrock  → texto personalizado de la leyenda
+   └─ /audio/endings/*.mp3 ......... narraciones pre-grabadas (Polly, generadas una sola vez)
 ```
 
 **Stack del cliente:** Vite + TypeScript + Three.js. Las mallas low-poly se generan por código (primitivas) para no depender de assets externos, y los sonidos son libres (CC0) o se sintetizan con Web Audio.
@@ -133,12 +147,12 @@ El orden prioriza tener **algo desplegado y jugable lo antes posible**; lo demá
 | **2. Mundo** | Terreno del llano, palmas, casas, capilla, niebla y noche | Se camina en 1ª persona con colisiones básicas |
 | **3. Silbón + audio** | IA de estados + silbido invertido espacial | Se puede jugar a escapar y morir |
 | **4. Objetivo** | Objetos, fogatas, capilla, reloj y amanecer = victoria | Se puede ganar y perder |
-| **5. Leyenda IA** | Lambda + Bedrock + Polly + pantalla de muerte | Al morir se oye la narración |
+| **5. Leyenda IA** | Lambda + Bedrock, finales pre-grabados y pantalla de muerte | Al morir suena la narración y aparece tu leyenda |
 | **6. Backend social** | Cognito + ranking + Libro de los Muertos | Las leyendas se ven en otro navegador |
 | **7. Pulido** | Zonas seguras, perro, conteo en la puerta, 3ª persona, ES/EN, menú | Prueba completa de una partida |
 | **8. Entrega** | Video demo, README final y capturas | — |
 
-**Si falta tiempo, se recorta en este orden:** conteo en la puerta → 3ª persona → perro → Libro de los Muertos (queda solo el ranking) → audio de Polly (queda solo el texto).
+**Si falta tiempo, se recorta en este orden:** conteo en la puerta → 3ª persona → perro → Libro de los Muertos (queda solo el ranking) → finales por tipo de muerte (queda uno solo).
 **Lo que no se recorta:** mundo 3D, silbido invertido, objetivo con objetos, leyenda de Bedrock y despliegue en Amplify.
 
 ---
