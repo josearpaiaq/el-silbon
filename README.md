@@ -37,7 +37,7 @@ Es de noche en los llanos de Venezuela. Tienes que sobrevivir hasta las 6:00 mie
 **Lo que viene:** el juego está pensado como una antología de leyendas latinoamericanas (La Sayona, La Llorona, La Bola de Fuego…), con una noche por leyenda. Ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ### Controles
-Los objetos se recogen solos al pasar sobre ellos, salvo los huesos, que se recogen con `E`. `WASD` moverse · `Shift` correr · `C` agacharse · `E` encender fogatas / recoger huesos / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `M` mapa · `Esc` pausa (muestra controles y objetos)
+Los objetos se recogen solos al pasar sobre ellos, salvo los huesos, que se recogen con `E`. `WASD` moverse · `Shift` correr · `C` agacharse · `E` encender fogatas / recoger huesos / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `M` mapa · `Espacio` (mantener) mirar atrás · `Esc` / `P` pausa (`P` o `Enter` para continuar) (muestra controles y objetos)
 
 ---
 

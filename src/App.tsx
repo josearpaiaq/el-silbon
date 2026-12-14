@@ -62,6 +62,17 @@ function App() {
   }, []);
 
   const play = () => gameRef.current?.lockPointer();
+
+  // P toggles pause; in the pause screen Enter, P (and Esc, where the browser allows it) resume.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (panel) return;
+      if (screen === "playing" && e.code === "KeyP") gameRef.current?.unlockPointer();
+      if (screen === "paused" && ["KeyP", "Enter", "Escape"].includes(e.code)) gameRef.current?.lockPointer();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [screen, panel]);
   const retry = () => {
     gameRef.current?.reset();
     play();
@@ -173,7 +184,8 @@ const CONTROLS = [
   ["Q", "help.whip"],
   ["V", "help.camera"],
   ["M", "help.map"],
-  ["Esc", "help.pause"],
+  ["Space", "help.lookBack"],
+  ["Esc / P", "help.pause"],
 ] as const;
 
 const ITEMS = [
@@ -194,7 +206,7 @@ function Help() {
         <h3>{t("pause.controls")}</h3>
         {CONTROLS.map(([key, label]) => (
           <div key={key}>
-            <kbd>{key}</kbd> {t(label)}
+            <kbd>{key === "Space" ? t("key.space") : key}</kbd> {t(label)}
           </div>
         ))}
       </div>

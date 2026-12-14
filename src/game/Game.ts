@@ -100,11 +100,22 @@ export class Game {
   private postFx: PostFx;
   private scene = new THREE.Scene();
   /** First-person "head": moved by the controls, carries the flashlight and the audio listener. */
-  private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
+  private camera = new THREE.PerspectiveCamera(70, 1, 0.05, 500);
   /** Over-the-shoulder camera used in third-person mode. */
   private followCamera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
+  /** Camera used while looking back over the shoulder (Space). */
+  private lookCamera = new THREE.PerspectiveCamera(70, 1, 0.05, 500);
+  private lookBack = 0; // 0 = looking forward, 1 = fully turned around
+  /** Flashlight in your hand (first person) and in the llanero's hand (third person). */
+  private flashlightViewModel = createFlashlightModel(true);
+  private flashlightInHand = createFlashlightModel(false);
   private thirdPerson = false;
-  private body = createPlayerBody();
+  private player = createPlayerBody();
+  private body = this.player.root;
+  /** Walk cycle: phase advances with the distance walked. */
+  private stridePhase = 0;
+  private strideAmount = 0; // 0 = standing, 1 = full sprint
+  private lastPosition = new THREE.Vector3();
   private controls: PointerLockControls;
   private clock = new THREE.Clock();
   private keys = new Set<string>();
@@ -164,9 +175,16 @@ export class Game {
     // Flashlight attached to the head camera.
     this.scene.add(this.camera);
     this.camera.add(this.flashlight);
-    this.flashlight.position.set(0.3, -0.2, 0);
+    this.flashlight.position.set(0.3, -0.2, -0.8); // ahead of the body, so it never lights the player model
     this.camera.add(this.flashlight.target);
-    this.flashlight.target.position.set(0, 0, -1);
+    this.flashlightViewModel.position.set(0.3, -0.3, -0.6);
+    this.flashlightViewModel.rotation.set(-Math.PI / 2 + 0.12, 0, 0.18); // points forward, slightly tilted
+    this.flashlightViewModel.scale.setScalar(0.85);
+    this.camera.add(this.flashlightViewModel);
+    this.flashlightInHand.position.set(0, -0.68, 0.06);
+    this.flashlightInHand.rotation.x = Math.PI / 2; // points where the llanero faces
+    this.player.arms[0].add(this.flashlightInHand); // right hand
+    this.flashlight.target.position.set(0, 0, -6);
 
     this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("lock", () => {
@@ -190,7 +208,12 @@ export class Game {
 
   /** Must be called from a user gesture (click). */
   lockPointer() {
-    this.controls.lock();
+    // Browsers may refuse (e.g. right after leaving, or from the Esc key): just stay paused.
+    void Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {});
+  }
+
+  unlockPointer() {
+    this.controls.unlock();
   }
 
   /** Fragments ever read (persisted in the browser). */
@@ -206,6 +229,7 @@ export class Game {
   reset() {
     this.camera.position.set(0, EYE_HEIGHT, 0);
     this.camera.rotation.set(0, 0, 0);
+    this.lastPosition.copy(this.camera.position);
     this.alive = true;
     this.ended = false;
     this.scare = null;
@@ -258,6 +282,9 @@ export class Game {
     }
     this.whistle.update(this.camera, this.silbon.mesh.position, playing && this.silbon.state !== "dormant");
     this.reportStatus(delta);
+    // Hold Space to look back over your shoulder (smooth 180° turn).
+    const wantsLookBack = this.keys.has("Space") && this.alive && this.reading === null && !this.scare;
+    this.lookBack = THREE.MathUtils.clamp(this.lookBack + (wantsLookBack ? delta : -delta) * 6, 0, 1);
     this.render(time);
   };
 
@@ -268,6 +295,7 @@ export class Game {
     this.updateSky();
 
     const noise = this.hiddenIn ? "still" : this.move(delta);
+    this.animateBody(delta);
     if (!this.hiddenIn) {
       // Everything is picked up by walking over it, except bones: those are a risky choice (E).
       const item = this.items.nearest(this.camera.position, PICKUP_RADIUS, (i) => i.kind !== "bone");
@@ -323,6 +351,26 @@ export class Game {
     return running ? "run" : crouching ? "crouch" : "walk";
   }
 
+  /** Procedural walk/run cycle from the real speed (legs and arms swing, torso leans, body bobs). */
+  private animateBody(delta: number) {
+    const p = this.camera.position;
+    const speed = Math.hypot(p.x - this.lastPosition.x, p.z - this.lastPosition.z) / Math.max(delta, 0.001);
+    this.lastPosition.copy(p);
+    const target = THREE.MathUtils.clamp(speed / RUN_SPEED, 0, 1);
+    this.strideAmount = THREE.MathUtils.lerp(this.strideAmount, target, Math.min(1, delta * 10));
+    this.stridePhase += speed * delta * 2.2;
+
+    const swing = Math.sin(this.stridePhase) * (0.25 + this.strideAmount * 0.75) * Math.min(1, this.strideAmount * 4);
+    const [legL, legR] = this.player.legs;
+    const [armL, armR] = this.player.arms;
+    legL.rotation.x = swing;
+    legR.rotation.x = -swing;
+    armL.rotation.x = -swing * 0.9;
+    armR.rotation.x = swing * 0.9;
+    this.player.upper.rotation.x = this.strideAmount * 0.25; // leans forward when running
+    this.player.root.userData.bob = Math.abs(Math.sin(this.stridePhase)) * 0.06 * this.strideAmount;
+  }
+
   private updateFlashlight(delta: number) {
     if (!this.flashlightOn) return;
     this.battery = Math.max(0, this.battery - delta / BATTERY_SECONDS);
@@ -338,6 +386,8 @@ export class Game {
   private setFlashlight(on: boolean) {
     this.flashlightOn = on;
     this.flashlight.intensity = on ? 40 : 0;
+    this.flashlightViewModel.visible = on;
+    this.flashlightInHand.visible = on;
   }
 
   private updateSky() {
@@ -592,9 +642,19 @@ export class Game {
   // ---------------------------------------------------------------- rendering
 
   private render(time: number) {
+    const turn = Math.PI * easeInOut(this.lookBack);
     if (!this.thirdPerson || this.scare || this.hiddenIn) {
       this.body.visible = false;
-      this.postFx.render(this.camera, time);
+      if (turn === 0) {
+        this.postFx.render(this.camera, time);
+        return;
+      }
+      // Same eyes, head turned around the vertical axis.
+      this.lookCamera.position.copy(this.camera.position);
+      this.lookCamera.quaternion
+        .setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn)
+        .multiply(this.camera.quaternion);
+      this.postFx.render(this.lookCamera, time);
       return;
     }
     // Body under the head, facing where the player looks; camera behind the shoulder.
@@ -604,13 +664,15 @@ export class Game {
     forward.normalize();
     const p = this.camera.position;
     this.body.visible = !this.hiddenIn;
-    this.body.position.set(p.x, 0, p.z);
+    this.body.position.set(p.x, this.body.userData.bob ?? 0, p.z);
     this.body.rotation.y = Math.atan2(forward.x, forward.z);
     this.body.scale.y = p.y / EYE_HEIGHT; // crouching
 
-    const right = new THREE.Vector3(forward.z, 0, -forward.x).multiplyScalar(-0.6);
-    this.followCamera.position.copy(p).addScaledVector(forward, -3.2).add(right).setY(p.y + 0.9);
-    this.followCamera.lookAt(p.clone().addScaledVector(forward, 4));
+    // Over the shoulder; looking back swings the camera around to the front of the llanero.
+    const view = forward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+    const right = new THREE.Vector3(view.z, 0, -view.x).multiplyScalar(-0.6);
+    this.followCamera.position.copy(p).addScaledVector(view, -3.2).add(right).setY(p.y + 0.9);
+    this.followCamera.lookAt(p.clone().addScaledVector(view, 4));
     this.postFx.render(this.followCamera, time);
   }
 
@@ -736,7 +798,7 @@ export class Game {
     const { clientWidth: w, clientHeight: h } = this.container;
     this.renderer.setSize(w, h);
     this.postFx.setSize(w, h);
-    for (const cam of [this.camera, this.followCamera]) {
+    for (const cam of [this.camera, this.followCamera, this.lookCamera]) {
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
     }
@@ -765,32 +827,86 @@ export class Game {
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
 }
 
-/** Llanero in liqui-liqui and sombrero. Only visible in third person. */
-function createPlayerBody(): THREE.Group {
+const easeInOut = (x: number) => x * x * (3 - 2 * x);
+
+/** A simple metal flashlight; the lens glows. `withHand` adds a hand holding it (first person). */
+function createFlashlightModel(withHand: boolean): THREE.Group {
   const g = new THREE.Group();
+  const metal = new THREE.MeshLambertMaterial({ color: 0x3a3a40, flatShading: true });
+  const grip = new THREE.MeshLambertMaterial({ color: 0x1c1c20, flatShading: true });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 10), grip);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.03, 0.05, 10), metal);
+  neck.position.y = 0.125;
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.05, 12), metal);
+  head.position.y = 0.175;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.042, 16), new THREE.MeshBasicMaterial({ color: 0xfff4d0 }));
+  lens.rotation.x = -Math.PI / 2;
+  lens.position.y = 0.201;
+  const button = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.03, 0.012), metal);
+  button.position.set(0, 0.04, 0.032);
+  g.add(body, neck, head, lens, button);
+  if (withHand) {
+    const skin = new THREE.MeshLambertMaterial({ color: 0x9a6b4a, flatShading: true });
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.08), skin);
+    hand.position.y = -0.02;
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.3, 8), new THREE.MeshLambertMaterial({ color: 0xcfc4a8, flatShading: true }));
+    sleeve.position.set(0.02, -0.2, 0.03);
+    g.add(hand, sleeve);
+  }
+  g.visible = false;
+  return g;
+}
+
+interface PlayerBody {
+  root: THREE.Group;
+  /** Torso, head, hat and arms: leans forward when running. */
+  upper: THREE.Group;
+  /** Pivots at the hips and shoulders (left, right), swung by the walk cycle. */
+  legs: THREE.Group[];
+  arms: THREE.Group[];
+}
+
+/** Llanero in liqui-liqui and sombrero, with jointed limbs. Only visible in third person. */
+function createPlayerBody(): PlayerBody {
+  const root = new THREE.Group();
+  const upper = new THREE.Group();
+  upper.position.y = 0.9; // pivot at the hips
+  root.add(upper);
   const shirt = new THREE.MeshLambertMaterial({ color: 0xcfc4a8, flatShading: true });
   const pants = new THREE.MeshLambertMaterial({ color: 0x3a3428, flatShading: true });
   const skin = new THREE.MeshLambertMaterial({ color: 0x9a6b4a, flatShading: true });
   const leather = new THREE.MeshLambertMaterial({ color: 0x3d2a1a, flatShading: true });
   const hat = new THREE.MeshLambertMaterial({ color: 0x6a5238, flatShading: true });
-  const add = (mesh: THREE.Mesh, x: number, y: number, z = 0) => {
+  const add = (parent: THREE.Object3D, mesh: THREE.Mesh, x: number, y: number, z = 0) => {
     mesh.position.set(x, y, z);
-    g.add(mesh);
+    parent.add(mesh);
     return mesh;
   };
+
+  const legs: THREE.Group[] = [];
+  const arms: THREE.Group[] = [];
   for (const side of [-1, 1]) {
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.8, 6), pants), 0.11 * side, 0.5);
-    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.26), leather), 0.11 * side, 0.06, 0.04); // alpargatas
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.6, 6), shirt), 0.3 * side, 1.22).rotation.z = 0.12 * side;
-    add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 5, 4), skin), 0.34 * side, 0.9);
+    const leg = new THREE.Group();
+    leg.position.set(0.11 * side, 0.9, 0);
+    add(leg, new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.8, 6), pants), 0, -0.42);
+    add(leg, new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.26), leather), 0, -0.84, 0.04); // alpargatas
+    root.add(leg);
+    legs.push(leg);
+
+    const arm = new THREE.Group();
+    arm.position.set(0.29 * side, 0.6, 0); // shoulder, relative to the hips
+    arm.rotation.z = 0.1 * side;
+    add(arm, new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.6, 6), shirt), 0, -0.3);
+    add(arm, new THREE.Mesh(new THREE.SphereGeometry(0.05, 5, 4), skin), 0, -0.64);
+    upper.add(arm);
+    arms.push(arm);
   }
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.7, 8), shirt), 0, 1.22);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.06, 8), leather), 0, 0.9); // belt
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 6), skin), 0, 1.6);
-  const head = add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 1), skin), 0, 1.74);
-  head.scale.set(0.95, 1.1, 1);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.025, 14), hat), 0, 1.86);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.16, 10), hat), 0, 1.95);
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.162, 0.04, 10), leather), 0, 1.89);
-  return g;
+  add(upper, new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.7, 8), shirt), 0, 0.32);
+  add(upper, new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.06, 8), leather), 0, 0); // belt
+  add(upper, new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 6), skin), 0, 0.7);
+  add(upper, new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 1), skin), 0, 0.84).scale.set(0.95, 1.1, 1);
+  add(upper, new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.025, 14), hat), 0, 0.96);
+  add(upper, new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.16, 10), hat), 0, 1.05);
+  add(upper, new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.162, 0.04, 10), leather), 0, 0.99);
+  return { root, upper, legs, arms };
 }
