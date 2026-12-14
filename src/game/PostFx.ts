@@ -22,7 +22,7 @@ const FilmShader = {
     void main() {
       vec4 color = texture2D(tDiffuse, vUv);
       float vignette = smoothstep(0.85, 0.25, distance(vUv, vec2(0.5)));
-      color.rgb *= mix(0.55, 1.0, vignette);
+      color.rgb *= mix(0.7, 1.0, vignette);
       color.rgb += (rand(vUv + fract(time)) - 0.5) * 0.025;
       gl_FragColor = color;
     }`,

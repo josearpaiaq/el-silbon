@@ -38,7 +38,7 @@ const ITEM_ICONS: Record<ItemKind, string> = {
 const HIDE_COOLDOWN_SECONDS = 10;
 const CODEX_KEY = "silbon.codex";
 
-const NIGHT_COLOR = new THREE.Color(0x0a0d1a);
+const NIGHT_COLOR = new THREE.Color(0x121a30);
 const DAWN_COLOR = new THREE.Color(0x6a5a7a);
 
 export interface Inventory {
