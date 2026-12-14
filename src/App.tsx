@@ -78,7 +78,7 @@ function App() {
       {screen === "playing" && fragment !== null && (
         <div className="fragment">
           <div className="note">
-            {fragments()[fragment].note} · {status?.fragments ?? 0}/{FRAGMENT_COUNT}
+            {fragments()[fragment].note} · {t("fragment.number", { n: fragment + 1, total: FRAGMENT_COUNT })}
           </div>
           <h2>{fragments()[fragment].title}</h2>
           <p>{fragments()[fragment].text}</p>

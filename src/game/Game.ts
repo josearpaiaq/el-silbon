@@ -2,12 +2,12 @@ import * as THREE from "three";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 import { t } from "../i18n";
 import { FRAGMENT_COUNT } from "./content/fragments";
-import { Items, type Pickup } from "./Items";
+import { type ItemKind, Items, type Pickup } from "./Items";
 import { PostFx } from "./PostFx";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
 import { COUNTING_SECONDS, SoundFx } from "./SoundFx";
 import { WhistleAudio } from "./WhistleAudio";
-import { FIRES_FOR_CHAPEL, type House, type PlaceId, WORLD_LIMIT, WORLD_SIZE, World } from "./World";
+import { FIRES_FOR_CHAPEL, type House, type PlaceId, WORLD_LIMIT, World } from "./World";
 
 const WALK_SPEED = 4; // meters per second
 const RUN_SPEED = 6.5;
@@ -24,6 +24,16 @@ const PICKUP_RADIUS = 1.6; // items are picked up automatically when you walk ov
 const CHAPARRO_RANGE = 5;
 const SCARE_SECONDS = 1.4; // jump scare before the end screen
 const HIDE_SAFE_SECONDS = 15; // hiding longer than this triggers the bone counting
+const MINIMAP_RANGE = 60; // meters shown around the player
+const ITEM_ICONS: Record<ItemKind, string> = {
+  matches: "🧰",
+  kerosene: "🛢️",
+  aji: "🌶️",
+  chaparro: "🪢",
+  battery: "🔋",
+  bone: "🦴",
+  fragment: "📜",
+};
 const HIDE_COOLDOWN_SECONDS = 10;
 const CODEX_KEY = "silbon.codex";
 
@@ -607,49 +617,79 @@ export class Game {
     return !!this.hiddenIn || this.world.safeZones().some((z) => Math.hypot(z.x - p.x, z.z - p.z) < z.r);
   }
 
-  /** North-up map of the landmarks (not the items, not El Silbón). */
+  /**
+   * Round minimap centered on the player (north up), MINIMAP_RANGE meters around.
+   * Items and El Silbón appear only inside that range; campfires and the chapel
+   * outside it stick to the edge so you always know where to head.
+   */
   private drawMinimap() {
     const visible = this.showMinimap && this.controls.isLocked && this.alive;
     this.minimap.style.display = visible ? "block" : "none";
     if (!visible) return;
     const ctx = this.minimap.getContext("2d")!;
     const size = this.minimap.width;
-    const scale = size / WORLD_SIZE;
-    const toMap = (x: number, z: number): [number, number] => [size / 2 + x * scale, size / 2 + z * scale];
-    ctx.clearRect(0, 0, size, size);
-    ctx.fillStyle = "rgba(10, 12, 8, 0.7)";
-    ctx.fillRect(0, 0, size, size);
+    const radius = size / 2;
+    const scale = (radius - 10) / MINIMAP_RANGE;
+    const me = this.camera.position;
+    /** Map coordinates; `clamp` pins far landmarks to the edge (returns null if out of range otherwise). */
+    const toMap = (x: number, z: number, clamp = false): [number, number] | null => {
+      let dx = (x - me.x) * scale;
+      let dz = (z - me.z) * scale;
+      const d = Math.hypot(dx, dz);
+      const max = radius - 10;
+      if (d > max) {
+        if (!clamp) return null;
+        dx = (dx / d) * max;
+        dz = (dz / d) * max;
+      }
+      return [radius + dx, radius + dz];
+    };
+    const icon = (glyph: string, at: [number, number] | null, px = 14, alpha = 1) => {
+      if (!at) return;
+      ctx.globalAlpha = alpha;
+      ctx.font = `${px}px sans-serif`;
+      ctx.fillText(glyph, at[0], at[1]);
+      ctx.globalAlpha = 1;
+    };
 
-    for (const h of this.world.houses) {
-      const [x, y] = toMap(h.position.x, h.position.z);
-      ctx.fillStyle = h.barking ? "#e8e2d0" : "#8a6e4e";
-      ctx.fillRect(x - 3, y - 3, 6, 6);
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(radius, radius, radius - 1, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(10, 12, 8, 0.75)";
+    ctx.fill();
+    ctx.clip();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    for (const item of this.items.all()) {
+      icon(ITEM_ICONS[item.kind], toMap(item.mesh.position.x, item.mesh.position.z), 12);
     }
-    const [cx, cy] = toMap(this.world.chapelPosition.x, this.world.chapelPosition.z);
-    ctx.fillStyle = this.world.chapelLit ? "#ffd27a" : "#9a9384";
-    ctx.fillRect(cx - 1, cy - 6, 2, 12);
-    ctx.fillRect(cx - 4, cy - 3, 8, 2);
+    for (const h of this.world.houses) icon(h.barking ? "🐕" : "🏚️", toMap(h.position.x, h.position.z), 15);
     for (const f of this.world.campfires) {
-      const [x, y] = toMap(f.position.x, f.position.z);
-      ctx.beginPath();
-      ctx.arc(x, y, f.lit ? 4 : 3, 0, Math.PI * 2);
-      ctx.fillStyle = f.lit ? "#ff8a3a" : "rgba(255, 138, 58, 0)";
-      ctx.strokeStyle = "#ff8a3a";
-      ctx.fill();
-      ctx.stroke();
+      const at = toMap(f.position.x, f.position.z, true);
+      if (f.lit) icon("🔥", at, 15);
+      else if (at) {
+        ctx.beginPath();
+        ctx.arc(at[0], at[1], 5, 0, Math.PI * 2);
+        ctx.strokeStyle = "#ff8a3a";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
     }
+    icon("⛪", toMap(this.world.chapelPosition.x, this.world.chapelPosition.z, true), 16, this.world.chapelLit ? 1 : 0.6);
+    const silbon = this.silbon.mesh.position;
+    if (Math.hypot(silbon.x - me.x, silbon.z - me.z) < MINIMAP_RANGE) icon("💀", toMap(silbon.x, silbon.z), 16);
+
     // Player: arrow pointing where you look.
     const forward = new THREE.Vector3();
     this.camera.getWorldDirection(forward);
-    const angle = Math.atan2(forward.z, forward.x);
-    const [px, py] = toMap(this.camera.position.x, this.camera.position.z);
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(angle);
+    ctx.translate(radius, radius);
+    ctx.rotate(Math.atan2(forward.z, forward.x));
     ctx.beginPath();
-    ctx.moveTo(6, 0);
-    ctx.lineTo(-4, 4);
-    ctx.lineTo(-4, -4);
+    ctx.moveTo(8, 0);
+    ctx.lineTo(-5, 5);
+    ctx.lineTo(-5, -5);
     ctx.closePath();
     ctx.fillStyle = "#5ac8e0";
     ctx.fill();

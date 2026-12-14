@@ -69,6 +69,11 @@ export class Items {
     return best;
   }
 
+  /** Items still on the ground (for the minimap). */
+  all(): readonly Pickup[] {
+    return this.pickups;
+  }
+
   take(item: Pickup) {
     this.group.remove(item.mesh);
     this.pickups = this.pickups.filter((i) => i !== item);
