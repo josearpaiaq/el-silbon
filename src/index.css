@@ -36,3 +36,44 @@ body,
   opacity: 0.6;
   font-size: 0.9rem;
 }
+
+.overlay.dead {
+  background: rgba(40, 0, 0, 0.75);
+  cursor: default;
+}
+
+.overlay button {
+  margin-top: 1rem;
+  padding: 0.7em 1.6em;
+  font: inherit;
+  color: #e8e2d0;
+  background: transparent;
+  border: 1px solid #e8e2d0;
+  cursor: pointer;
+}
+
+.hud {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  text-align: center;
+}
+
+.stamina {
+  width: 200px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.stamina div {
+  height: 100%;
+  background: rgba(232, 226, 208, 0.7);
+}
+
+.debug {
+  margin-top: 8px;
+  font: 12px monospace;
+  opacity: 0.7;
+}

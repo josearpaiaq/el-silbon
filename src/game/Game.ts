@@ -1,14 +1,32 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
+import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
+import { WhistleAudio } from "./WhistleAudio";
 
 const WALK_SPEED = 4; // meters per second
+const RUN_SPEED = 6.5;
+const CROUCH_SPEED = 1.8;
 const EYE_HEIGHT = 1.7;
+const CROUCH_EYE_HEIGHT = 1.0;
+const STAMINA_SECONDS = 5; // full sprint duration
+const STAMINA_REGEN_PER_SECOND = 0.12;
 const WORLD_SIZE = 200;
 
+export interface GameStatus {
+  stamina: number; // 0..1
+  silbonState: SilbonState;
+  silbonDistance: number;
+}
+
+export interface GameCallbacks {
+  onLockChange: (locked: boolean) => void;
+  onDeath: (stats: { survivedSeconds: number }) => void;
+  onStatus: (status: GameStatus) => void;
+}
+
 /**
- * Skeleton 3D world: a night-time plain (llano) with fog, moonlight,
- * low-poly palm trees and first-person movement (WASD + mouse).
- * Game logic (El Silbón, items, safe zones) will be added on top of this.
+ * 3D world: a night-time plain (llano) with fog, moonlight, low-poly palm trees,
+ * first-person movement (WASD, Shift run, C crouch) and El Silbón hunting the player.
  */
 export class Game {
   private renderer: THREE.WebGLRenderer;
@@ -18,16 +36,35 @@ export class Game {
   private clock = new THREE.Clock();
   private keys = new Set<string>();
   private frameId = 0;
+  private silbon = new Silbon(WORLD_SIZE / 2);
+  private whistle = new WhistleAudio();
+  private stamina = 1;
+  private exhausted = false;
+  private alive = true;
+  private survivedSeconds = 0;
+  private statusTimer = 0;
 
-  constructor(private container: HTMLElement) {
+  constructor(
+    private container: HTMLElement,
+    private callbacks: GameCallbacks,
+  ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
 
-    this.camera.position.set(0, EYE_HEIGHT, 0);
     this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
+    this.controls.addEventListener("lock", () => {
+      this.whistle.start();
+      callbacks.onLockChange(true);
+    });
+    this.controls.addEventListener("unlock", () => {
+      this.whistle.suspend();
+      callbacks.onLockChange(false);
+    });
 
     this.buildWorld();
+    this.scene.add(this.silbon.mesh);
+    this.reset();
     this.resize();
 
     window.addEventListener("resize", this.resize);
@@ -41,9 +78,15 @@ export class Game {
     this.controls.lock();
   }
 
-  onLockChange(callback: (locked: boolean) => void) {
-    this.controls.addEventListener("lock", () => callback(true));
-    this.controls.addEventListener("unlock", () => callback(false));
+  /** Starts a new night. */
+  reset() {
+    this.camera.position.set(0, EYE_HEIGHT, 0);
+    this.camera.rotation.set(0, 0, 0);
+    this.stamina = 1;
+    this.exhausted = false;
+    this.alive = true;
+    this.survivedSeconds = 0;
+    this.silbon.reset(this.camera.position);
   }
 
   dispose() {
@@ -51,6 +94,7 @@ export class Game {
     window.removeEventListener("resize", this.resize);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
+    this.whistle.suspend();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -116,21 +160,70 @@ export class Game {
   private loop = () => {
     this.frameId = requestAnimationFrame(this.loop);
     const delta = Math.min(this.clock.getDelta(), 0.1);
-    if (this.controls.isLocked) this.move(delta);
+    const playing = this.controls.isLocked && this.alive;
+
+    if (playing) {
+      this.survivedSeconds += delta;
+      const noise = this.move(delta);
+      this.silbon.update(delta, this.camera.position, noise);
+      if (this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.die();
+    }
+    this.whistle.update(this.camera, this.silbon.mesh.position, playing && this.silbon.state !== "dormant");
+    this.reportStatus(delta);
     this.renderer.render(this.scene, this.camera);
   };
 
-  private move(delta: number) {
+  private move(delta: number): PlayerNoise {
     const forward = Number(this.keys.has("KeyW")) - Number(this.keys.has("KeyS"));
     const right = Number(this.keys.has("KeyD")) - Number(this.keys.has("KeyA"));
-    const step = WALK_SPEED * delta;
-    this.controls.moveForward(forward * step);
-    this.controls.moveRight(right * step);
+    const moving = forward !== 0 || right !== 0;
+    const crouching = this.keys.has("KeyC") || this.keys.has("ControlLeft");
+    const wantsRun = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
+    const running = moving && wantsRun && !crouching && !this.exhausted;
 
-    const limit = WORLD_SIZE / 2 - 2;
+    // Stamina: drains while running; once empty you must recover 30% before running again.
+    if (running) {
+      this.stamina = Math.max(0, this.stamina - delta / STAMINA_SECONDS);
+      if (this.stamina === 0) this.exhausted = true;
+    } else {
+      this.stamina = Math.min(1, this.stamina + STAMINA_REGEN_PER_SECOND * delta);
+      if (this.exhausted && this.stamina > 0.3) this.exhausted = false;
+    }
+
+    const speed = running ? RUN_SPEED : crouching ? CROUCH_SPEED : WALK_SPEED;
+    const step = speed * delta;
+    // Normalize so diagonal movement is not faster.
+    const length = Math.hypot(forward, right) || 1;
+    this.controls.moveForward((forward / length) * step);
+    this.controls.moveRight((right / length) * step);
+
     const p = this.camera.position;
+    const limit = WORLD_SIZE / 2 - 2;
     p.x = THREE.MathUtils.clamp(p.x, -limit, limit);
     p.z = THREE.MathUtils.clamp(p.z, -limit, limit);
+    const targetEye = crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT;
+    p.y = THREE.MathUtils.lerp(p.y, targetEye, Math.min(1, delta * 10));
+
+    if (!moving) return "still";
+    return running ? "run" : crouching ? "crouch" : "walk";
+  }
+
+  private die() {
+    this.alive = false;
+    this.callbacks.onDeath({ survivedSeconds: Math.round(this.survivedSeconds) });
+    this.controls.unlock();
+  }
+
+  /** Throttled HUD updates (React does not need 60 updates per second). */
+  private reportStatus(delta: number) {
+    this.statusTimer += delta;
+    if (this.statusTimer < 0.1) return;
+    this.statusTimer = 0;
+    this.callbacks.onStatus({
+      stamina: this.stamina,
+      silbonState: this.silbon.state,
+      silbonDistance: this.silbon.distanceTo(this.camera.position),
+    });
   }
 
   private resize = () => {
