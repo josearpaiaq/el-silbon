@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { I18n } from "aws-amplify/utils";
 import { EndScreen } from "./EndScreen";
-import { AuthPanel, BookOfTheDeadPanel, LeaderboardPanel } from "./Panels";
+import { AuthPanel, BookOfTheDeadPanel, LeaderboardPanel, LegendPanel } from "./Panels";
 import { FRAGMENT_COUNT, fragments } from "./game/content/fragments";
 import { Game, type GameStatus, type RunStats } from "./game/Game";
 import { type Lang, getLang, setLang, t } from "./i18n";
@@ -21,7 +21,7 @@ function App() {
   const [stats, setStats] = useState<RunStats | null>(null);
   const [fragment, setFragment] = useState<number | null>(null);
   const [codexSize, setCodexSize] = useState(() => Game.loadCodex().length);
-  const [panel, setPanel] = useState<"ranking" | "book" | "auth" | null>(null);
+  const [panel, setPanel] = useState<"ranking" | "book" | "auth" | "legend" | null>(null);
   const [lang, setLangState] = useState<Lang>(getLang);
   const closePanel = useCallback(() => setPanel(null), []);
   const { player, signOut } = usePlayer();
@@ -72,7 +72,7 @@ function App() {
     <>
       <div ref={containerRef} className="game" />
 
-      {screen === "playing" && status && <Hud status={status} />}
+      {screen === "playing" && status && <Hud status={status} reading={fragment !== null} />}
 
       {screen === "playing" && fragment !== null && (
         <div className="fragment">
@@ -81,6 +81,7 @@ function App() {
           </div>
           <h2>{fragments()[fragment].title}</h2>
           <p>{fragments()[fragment].text}</p>
+          <div className="note">{t("prompt.closeFragment")}</div>
         </div>
       )}
 
@@ -97,7 +98,6 @@ function App() {
           <p>{t("menu.subtitle")}</p>
           <p className="hint">{t("menu.tagline")}</p>
           <p className="goal">{t("menu.goal")}</p>
-          <p className="hint">{t("menu.controls")}</p>
           <p className="hint">
             {t("menu.headphones")} · {t("menu.codex")}: {codexSize}/{FRAGMENT_COUNT}
           </p>
@@ -107,7 +107,9 @@ function App() {
             </button>
             <button onClick={() => setPanel("ranking")}>{t("menu.ranking")}</button>
             <button onClick={() => setPanel("book")}>{t("menu.book")}</button>
+            <button onClick={() => setPanel("legend")}>{t("menu.legend")}</button>
           </div>
+          <Help />
           <p className="hint account">
             {player ? (
               <>
@@ -129,9 +131,16 @@ function App() {
       )}
 
       {screen === "paused" && (
-        <div className="overlay" onClick={play}>
+        <div className="overlay">
           <h1>{t("pause.title")}</h1>
-          <p className="hint">{t("pause.hint")}</p>
+          <Help />
+          <div className="actions">
+            <button className="primary" onClick={play}>
+              {t("pause.continue")}
+            </button>
+            <button onClick={() => setPanel("legend")}>{t("menu.legend")}</button>
+            <button onClick={() => setScreen("menu")}>{t("pause.menu")}</button>
+          </div>
         </div>
       )}
 
@@ -148,12 +157,59 @@ function App() {
       {panel === "ranking" && <LeaderboardPanel signedIn={!!player} onClose={closePanel} />}
       {panel === "book" && <BookOfTheDeadPanel signedIn={!!player} onClose={closePanel} />}
       {panel === "auth" && <AuthPanel onClose={closePanel} />}
+      {panel === "legend" && <LegendPanel onClose={closePanel} />}
     </>
   );
 }
 
-function Hud({ status }: { status: GameStatus }) {
+const CONTROLS = [
+  ["WASD", "help.move"],
+  ["Shift", "help.run"],
+  ["C", "help.crouch"],
+  ["E", "help.use"],
+  ["F", "help.flashlight"],
+  ["Q", "help.whip"],
+  ["V", "help.camera"],
+  ["Esc", "help.pause"],
+] as const;
+
+const ITEMS = [
+  ["🧰", "help.matches"],
+  ["🌶️", "help.aji"],
+  ["🪢", "help.chaparro"],
+  ["🔋", "help.battery"],
+  ["🦴", "help.bone"],
+  ["📜", "help.fragment"],
+  ["🏚️", "help.house"],
+] as const;
+
+/** Controls and items reference (menu and pause screen). */
+function Help() {
+  return (
+    <div className="help">
+      <div>
+        <h3>{t("pause.controls")}</h3>
+        {CONTROLS.map(([key, label]) => (
+          <div key={key}>
+            <kbd>{key}</kbd> {t(label)}
+          </div>
+        ))}
+      </div>
+      <div>
+        <h3>{t("pause.items")}</h3>
+        {ITEMS.map(([icon, label]) => (
+          <div key={label}>
+            {icon} {t(label)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Hud({ status, reading }: { status: GameStatus; reading: boolean }) {
   const inv = status.inventory;
+  if (status.scaring) return <div className="scare-flash" />;
   return (
     <>
       {status.hidden && <div className={`vignette ${status.counting ? "counting" : ""}`} />}
@@ -170,7 +226,7 @@ function Hud({ status }: { status: GameStatus }) {
         <span className={inv.chaparro ? "" : "off"}>🪢 {inv.chaparro}</span>
         {inv.bones > 0 && <span>🦴 {inv.bones}</span>}
       </div>
-      {status.prompt && <div className="prompt">{status.prompt}</div>}
+      {status.prompt && !reading && <div className="prompt">{status.prompt}</div>}
       {status.message && <div className="message">{status.message}</div>}
       <div className="hud-bottom">
         <div className="bar">

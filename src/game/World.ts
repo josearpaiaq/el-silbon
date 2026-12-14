@@ -111,6 +111,8 @@ export class World {
   private circles: Circle[] = [];
   private boxes: Box[] = [];
   private chapelLight = new THREE.PointLight(0xffd27a, 0, 30, 1.5);
+  private fireflies!: THREE.Points;
+  private fireflyBase: Float32Array = new Float32Array();
 
   constructor(private scene: THREE.Scene) {
     this.buildSkyAndGround();
@@ -123,6 +125,8 @@ export class World {
       this.circles.push({ x: p.x, z: p.z, r: 0.9 });
     }
     this.buildPalms(90);
+    this.buildGrass(6000);
+    this.buildFireflies(140);
   }
 
   /** Called when the 3 campfires are lit: the chapel candles light up and it becomes a refuge. */
@@ -186,6 +190,20 @@ export class World {
       h.dog.rotation.z = h.hasDog && !h.dogAwake ? Math.PI / 2.2 : 0;
     }
     if (this.chapelLit) this.chapelLight.intensity = 30 * (0.9 + Math.sin(time * 5) * 0.1);
+
+    // Fireflies drift slowly and pulse together.
+    const pos = this.fireflies.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const b = i * 3;
+      pos.setXYZ(
+        i,
+        this.fireflyBase[b] + Math.sin(time * 0.3 + i) * 1.5,
+        this.fireflyBase[b + 1] + Math.sin(time * 0.7 + i * 1.7) * 0.4,
+        this.fireflyBase[b + 2] + Math.cos(time * 0.25 + i * 0.5) * 1.5,
+      );
+    }
+    pos.needsUpdate = true;
+    (this.fireflies.material as THREE.PointsMaterial).opacity = 0.55 + Math.sin(time * 1.3) * 0.35;
   }
 
   /** Pushes a point (player) out of solid objects. */
@@ -240,20 +258,108 @@ export class World {
     const night = new THREE.Color(0x0a0d1a);
     this.scene.background = night;
     this.scene.fog = new THREE.FogExp2(night, 0.045);
-    this.scene.add(new THREE.HemisphereLight(0x3a4a7a, 0x0b0b0b, 0.6));
+    this.scene.add(new THREE.HemisphereLight(0x3a4a7a, 0x0b0b0b, 0.9));
     const moon = new THREE.DirectionalLight(0x9fb4ff, 0.8);
     moon.position.set(-30, 60, -20);
     this.scene.add(moon);
 
+    // Sky: stars and a low moon (not affected by fog, they are "infinitely" far).
+    const starPositions: number[] = [];
+    for (let i = 0; i < 1500; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(Math.random() * 0.95); // upper hemisphere
+      starPositions.push(
+        400 * Math.sin(phi) * Math.cos(theta),
+        400 * Math.cos(phi) + 10,
+        400 * Math.sin(phi) * Math.sin(theta),
+      );
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute("position", new THREE.Float32BufferAttribute(starPositions, 3));
+    this.scene.add(
+      new THREE.Points(
+        starGeometry,
+        new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.4, sizeAttenuation: false, fog: false }),
+      ),
+    );
+    const moonDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(7, 24),
+      new THREE.MeshBasicMaterial({ color: 0xbdb9a8, fog: false }),
+    );
+    moonDisc.position.set(-150, 140, -230);
+    moonDisc.lookAt(0, 0, 0);
+    this.scene.add(moonDisc);
+
+    // Ground with patches of dry and dark grass (vertex colors).
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 64, 64),
-      new THREE.MeshLambertMaterial({ color: 0x2c3a1e, flatShading: true }),
+      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 80, 80),
+      new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     );
     ground.rotation.x = -Math.PI / 2;
     const pos = ground.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.random() * 0.3);
+    const colors: number[] = [];
+    const green = new THREE.Color(0x2c3a1e);
+    const dry = new THREE.Color(0x4a4426);
+    const dark = new THREE.Color(0x1a2412);
+    for (let i = 0; i < pos.count; i++) {
+      pos.setZ(i, Math.random() * 0.3);
+      const patch = Math.sin(pos.getX(i) * 0.07) * Math.cos(pos.getY(i) * 0.09);
+      const c = green.clone().lerp(patch > 0 ? dry : dark, Math.abs(patch) * 0.8 + Math.random() * 0.15);
+      colors.push(c.r, c.g, c.b);
+    }
+    ground.geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     ground.geometry.computeVertexNormals();
     this.scene.add(ground);
+  }
+
+  /** Tall savanna grass tufts (one instanced mesh, cheap to draw). */
+  private buildGrass(count: number) {
+    const geometry = new THREE.ConeGeometry(0.12, 0.9, 3);
+    geometry.translate(0, 0.45, 0);
+    const grass = new THREE.InstancedMesh(
+      geometry,
+      new THREE.MeshLambertMaterial({ color: 0x4a5a2a, flatShading: true }),
+      count,
+    );
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const color = new THREE.Color();
+    let placed = 0;
+    while (placed < count) {
+      const x = (Math.random() - 0.5) * WORLD_SIZE * 0.96;
+      const z = (Math.random() - 0.5) * WORLD_SIZE * 0.96;
+      if (!this.isFree(x, z, 1.5)) continue;
+      e.set((Math.random() - 0.5) * 0.5, Math.random() * Math.PI, (Math.random() - 0.5) * 0.5);
+      const s = 0.6 + Math.random() * 0.9;
+      m.compose(new THREE.Vector3(x, 0, z), q.setFromEuler(e), new THREE.Vector3(s, s * (0.7 + Math.random()), s));
+      grass.setMatrixAt(placed, m);
+      grass.setColorAt(placed, color.setHSL(0.18 + Math.random() * 0.08, 0.35, 0.18 + Math.random() * 0.1));
+      placed++;
+    }
+    this.scene.add(grass);
+  }
+
+  private buildFireflies(count: number) {
+    this.fireflyBase = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      this.fireflyBase[i * 3] = (Math.random() - 0.5) * WORLD_SIZE * 0.9;
+      this.fireflyBase[i * 3 + 1] = 0.5 + Math.random() * 2;
+      this.fireflyBase[i * 3 + 2] = (Math.random() - 0.5) * WORLD_SIZE * 0.9;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(this.fireflyBase.slice(), 3));
+    this.fireflies = new THREE.Points(
+      geometry,
+      new THREE.PointsMaterial({
+        color: 0xd8ff6a,
+        size: 0.12,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    this.scene.add(this.fireflies);
   }
 
   private buildChapel() {

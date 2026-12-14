@@ -53,6 +53,37 @@ export class SoundFx {
     }
   }
 
+  /** Jump scare: a distorted, rising shriek of the whistle notes plus a noise burst. */
+  scream() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+    const t = ctx.currentTime;
+    const master = new GainNode(ctx, { gain: 0 });
+    master.gain.setValueAtTime(0, t);
+    master.gain.linearRampToValueAtTime(0.8, t + 0.03);
+    master.gain.setValueAtTime(0.8, t + 0.5);
+    master.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
+    const shaper = new WaveShaperNode(ctx, { curve: distortionCurve() });
+    shaper.connect(master).connect(ctx.destination);
+
+    for (const f of [1047, 1109, 1568]) {
+      // C6, C#6 and G6: a dissonant version of his own notes
+      const osc = new OscillatorNode(ctx, { type: "sawtooth", frequency: f });
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.6, t + 0.35);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.5, t + 1.5);
+      const gain = new GainNode(ctx, { gain: 0.25 });
+      osc.connect(gain).connect(shaper);
+      osc.start(t);
+      osc.stop(t + 1.5);
+    }
+    const noise = new AudioBufferSourceNode(ctx, { buffer: noiseBuffer(ctx), loop: true });
+    const hiss = new BiquadFilterNode(ctx, { type: "highpass", frequency: 1200 });
+    noise.connect(hiss).connect(shaper);
+    noise.start(t);
+    noise.stop(t + 1.5);
+  }
+
   /** Whispered "uno... dos... tres..." at the door. Returns how many seconds it lasts. */
   startCounting(): number {
     this.stopCounting();
@@ -69,6 +100,15 @@ export class SoundFx {
 
 /** How long the player has to leave the house once the counting starts. */
 export const COUNTING_SECONDS = 14; // voice reaches "siete" / "seven"
+
+function distortionCurve() {
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / curve.length) * 2 - 1;
+    curve[i] = Math.tanh(x * 6);
+  }
+  return curve;
+}
 
 let cachedNoise: AudioBuffer | null = null;
 function noiseBuffer(ctx: AudioContext) {

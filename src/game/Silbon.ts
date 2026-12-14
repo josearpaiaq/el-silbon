@@ -33,19 +33,26 @@ export interface SilbonContext {
  */
 export class Silbon {
   readonly mesh = new THREE.Group();
+  private eyes: THREE.Mesh[] = [];
+  private mouth = createMouth();
   state: SilbonState = "dormant";
   private target = new THREE.Vector3();
   private lastKnownPlayer = new THREE.Vector3();
   private dormantTime = 0;
 
   constructor(private worldLimit: number) {
-    this.mesh.add(createSilbonMesh());
+    this.mesh.add(createSilbonMesh(this.eyes), this.mouth);
   }
 
   /** Places him far from the player and keeps him dormant for a few seconds. */
   reset(player: THREE.Vector3, dormantSeconds = 10) {
     this.placeAround(player, 55);
     this.freeze(dormantSeconds);
+    this.mouth.visible = false;
+    for (const eye of this.eyes) {
+      eye.scale.setScalar(1);
+      (eye.material as THREE.MeshBasicMaterial).color.set(EYE_COLOR);
+    }
     this.pickWanderTarget();
   }
 
@@ -62,6 +69,22 @@ export class Silbon {
     away.normalize().multiplyScalar(distance);
     this.mesh.position.add(away);
     this.clampToWorld();
+  }
+
+  /** Jump scare: his face right in front of the camera, eyes burning. */
+  lunge(camera: THREE.Camera) {
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+    this.mesh.position.copy(camera.position).addScaledVector(forward, 0.75);
+    this.mesh.position.y = camera.position.y - 2.8; // his eyes just above your eye level
+    this.mesh.rotation.y = Math.atan2(-forward.x, -forward.z);
+    this.mouth.visible = true;
+    for (const eye of this.eyes) {
+      eye.scale.setScalar(1.4);
+      (eye.material as THREE.MeshBasicMaterial).color.set(0xff3a1a);
+    }
   }
 
   /** Puts him somewhere around a point (e.g. right outside a house door). */
@@ -168,7 +191,22 @@ export class Silbon {
   }
 }
 
-function createSilbonMesh(): THREE.Group {
+const EYE_COLOR = 0xffd9a0;
+
+/** Gaping black mouth, only shown in the jump scare. */
+function createMouth(): THREE.Mesh {
+  const mouth = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.06, 0.04, 0.02, 6),
+    new THREE.MeshBasicMaterial({ color: 0x000000 }),
+  );
+  mouth.rotation.x = Math.PI / 2;
+  mouth.scale.set(1, 1, 2.2);
+  mouth.position.set(0, 2.64, 0.2);
+  mouth.visible = false;
+  return mouth;
+}
+
+function createSilbonMesh(eyes: THREE.Mesh[]): THREE.Group {
   const group = new THREE.Group();
   const cloth = new THREE.MeshLambertMaterial({ color: 0x0d0d0f, flatShading: true });
   const skin = new THREE.MeshLambertMaterial({ color: 0x2a2620, flatShading: true });
@@ -206,11 +244,11 @@ function createSilbonMesh(): THREE.Group {
   group.add(sack);
 
   // Two faint eyes, barely visible through the fog.
-  const eyeMaterial = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 4, 4), eyeMaterial);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 4, 4), new THREE.MeshBasicMaterial({ color: EYE_COLOR }));
     eye.position.set(0.07 * side, 2.78, 0.19);
     group.add(eye);
+    eyes.push(eye);
   }
   return group;
 }

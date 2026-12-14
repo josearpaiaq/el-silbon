@@ -3,6 +3,7 @@ import { PointerLockControls } from "three/examples/jsm/controls/PointerLockCont
 import { t } from "../i18n";
 import { FRAGMENT_COUNT } from "./content/fragments";
 import { Items, type Pickup } from "./Items";
+import { PostFx } from "./PostFx";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
 import { COUNTING_SECONDS, SoundFx } from "./SoundFx";
 import { WhistleAudio } from "./WhistleAudio";
@@ -20,7 +21,7 @@ const NIGHT_SECONDS = 480; // 18:00 → 06:00 in 8 real minutes
 const BATTERY_SECONDS = 90; // full battery duration
 const REACH = 2.4; // pick-up / interaction distance
 const CHAPARRO_RANGE = 5;
-const FRAGMENT_READ_SECONDS = 8;
+const SCARE_SECONDS = 1.4; // jump scare before the end screen
 const HIDE_SAFE_SECONDS = 15; // hiding longer than this triggers the bone counting
 const HIDE_COOLDOWN_SECONDS = 10;
 const CODEX_KEY = "silbon.codex";
@@ -48,6 +49,7 @@ export interface GameStatus {
   message: string | null; // short feedback
   hidden: boolean;
   counting: boolean;
+  scaring: boolean;
   silbonState: SilbonState;
   silbonDistance: number;
 }
@@ -82,6 +84,7 @@ const emptyInventory = (): Inventory => ({ matches: 0, kerosene: 0, aji: 0, chap
  */
 export class Game {
   private renderer: THREE.WebGLRenderer;
+  private postFx: PostFx;
   private scene = new THREE.Scene();
   /** First-person "head": moved by the controls, carries the flashlight and the audio listener. */
   private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
@@ -102,6 +105,11 @@ export class Game {
 
   // Night state
   private alive = true;
+  private ended = false;
+  /** Jump scare in progress (he caught you): the end screen comes after it. */
+  private scare: { time: number; countedAtDoor: boolean; base: THREE.Vector3 } | null = null;
+  /** Fragment being read: the whole world is frozen until the player closes it. */
+  private reading: number | null = null;
   private nightProgress = 0; // 0..1
   private survivedSeconds = 0;
   private stamina = 1;
@@ -112,7 +120,6 @@ export class Game {
   private fragmentsThisNight = new Set<number>();
   private message: string | null = null;
   private messageTimer = 0;
-  private readingTimer = 0;
   private statusTimer = 0;
   // Hiding
   private hiddenIn: House | null = null;
@@ -127,6 +134,7 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
+    this.postFx = new PostFx(this.renderer, this.scene, this.camera);
 
     this.world = new World(this.scene);
     this.items = new Items(this.scene, this.world);
@@ -179,6 +187,9 @@ export class Game {
     this.camera.position.set(0, EYE_HEIGHT, 0);
     this.camera.rotation.set(0, 0, 0);
     this.alive = true;
+    this.ended = false;
+    this.scare = null;
+    this.reading = null;
     this.nightProgress = 0;
     this.survivedSeconds = 0;
     this.stamina = 1;
@@ -188,7 +199,6 @@ export class Game {
     this.inventory = emptyInventory();
     this.fragmentsThisNight.clear();
     this.message = null;
-    this.readingTimer = 0;
     this.hiddenIn = null;
     this.hiddenTime = 0;
     this.hideCooldown = 0;
@@ -207,6 +217,7 @@ export class Game {
     this.whistle.suspend();
     this.sound.pause();
     this.controls.dispose();
+    this.postFx.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -215,14 +226,17 @@ export class Game {
     this.frameId = requestAnimationFrame(this.loop);
     const delta = Math.min(this.clock.getDelta(), 0.1);
     const time = this.clock.elapsedTime;
-    const playing = this.controls.isLocked && this.alive;
+    const playing = this.controls.isLocked && this.alive && this.reading === null;
 
     if (playing) this.tick(delta);
-    this.world.update(time);
-    this.items.update(time);
+    if (this.scare) this.updateScare(delta);
+    if (this.reading === null) {
+      this.world.update(time);
+      this.items.update(time);
+    }
     this.whistle.update(this.camera, this.silbon.mesh.position, playing && this.silbon.state !== "dormant");
     this.reportStatus(delta);
-    this.render();
+    this.render(time);
   };
 
   private tick(delta: number) {
@@ -245,11 +259,10 @@ export class Game {
       safeZones,
     });
 
-    if (!this.hiddenIn && this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
     if (this.nightProgress >= 1) this.end(true);
+    else if (!this.hiddenIn && this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
 
     if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
-    if (this.readingTimer > 0 && (this.readingTimer -= delta) <= 0) this.callbacks.onFragment(null);
   }
 
   private move(delta: number): PlayerNoise {
@@ -317,7 +330,7 @@ export class Game {
 
     if (this.countingLeft > 0) {
       this.countingLeft -= delta;
-      if (this.countingLeft <= 0) this.end(false, true); // nobody heard the counting in time
+      if (this.countingLeft <= 0) this.die(true); // nobody heard the counting in time
     } else if (this.hiddenTime > HIDE_SAFE_SECONDS) {
       // The legend: he drops his sack at the door and counts the bones.
       this.countingLeft = this.sound.startCounting();
@@ -366,6 +379,7 @@ export class Game {
 
   /** What E would do right now (for the HUD prompt). */
   private currentAction(): { label: string; run: () => void } | null {
+    if (this.reading !== null) return { label: t("prompt.closeFragment"), run: () => this.closeFragment() };
     if (this.hiddenIn) return { label: t("prompt.leave"), run: () => this.leaveHouse() };
 
     const p = this.camera.position;
@@ -438,9 +452,14 @@ export class Game {
     } catch {
       // Storage unavailable (private mode): the codex just won't persist.
     }
-    this.silbon.freeze(FRAGMENT_READ_SECONDS - 2);
-    this.readingTimer = FRAGMENT_READ_SECONDS;
+    this.reading = index;
     this.callbacks.onFragment(index);
+  }
+
+  private closeFragment() {
+    this.reading = null;
+    this.silbon.freeze(1.5); // a moment to get your bearings back
+    this.callbacks.onFragment(null);
   }
 
   private useChaparro() {
@@ -460,11 +479,39 @@ export class Game {
       this.say(t("msg.aji"));
       return;
     }
-    this.end(false);
+    this.die();
+  }
+
+  /** He got you: jump scare first, then the end screen. */
+  private die(countedAtDoor = false) {
+    if (!this.alive) return;
+    this.alive = false;
+    this.sound.stopCounting();
+    this.message = null;
+    this.scare = { time: 0, countedAtDoor, base: this.camera.position.clone() };
+    this.silbon.lunge(this.camera);
+    this.flashlight.intensity = 8; // barely light his face
+    this.sound.scream();
+  }
+
+  private updateScare(delta: number) {
+    const scare = this.scare!;
+    scare.time += delta;
+    const shake = 0.07 * Math.max(0, 1 - scare.time / SCARE_SECONDS);
+    this.camera.position.copy(scare.base).add(
+      new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake),
+    );
+    this.flashlight.intensity = Math.random() < 0.3 ? 0.5 : 8;
+    if (scare.time >= SCARE_SECONDS) {
+      this.scare = null;
+      this.camera.position.copy(scare.base);
+      this.end(false, scare.countedAtDoor);
+    }
   }
 
   private end(won: boolean, countedAtDoor = false) {
-    if (!this.alive) return; // caught and dawn in the same frame
+    if (this.ended) return;
+    this.ended = true;
     this.alive = false;
     this.sound.stopCounting();
     this.callbacks.onFragment(null);
@@ -510,10 +557,10 @@ export class Game {
 
   // ---------------------------------------------------------------- rendering
 
-  private render() {
-    if (!this.thirdPerson) {
+  private render(time: number) {
+    if (!this.thirdPerson || this.scare) {
       this.body.visible = false;
-      this.renderer.render(this.scene, this.camera);
+      this.postFx.render(this.camera, time);
       return;
     }
     // Body under the head, facing where the player looks; camera behind the shoulder.
@@ -530,7 +577,7 @@ export class Game {
     const right = new THREE.Vector3(forward.z, 0, -forward.x).multiplyScalar(-0.6);
     this.followCamera.position.copy(p).addScaledVector(forward, -3.2).add(right).setY(p.y + 0.9);
     this.followCamera.lookAt(p.clone().addScaledVector(forward, 4));
-    this.renderer.render(this.scene, this.followCamera);
+    this.postFx.render(this.followCamera, time);
   }
 
   /** Throttled HUD updates (React does not need 60 updates per second). */
@@ -550,6 +597,7 @@ export class Game {
       message: this.message,
       hidden: !!this.hiddenIn,
       counting: this.countingLeft > 0,
+      scaring: !!this.scare,
       silbonState: this.silbon.state,
       silbonDistance: this.silbon.distanceTo(this.camera.position),
     });
@@ -558,6 +606,7 @@ export class Game {
   private resize = () => {
     const { clientWidth: w, clientHeight: h } = this.container;
     this.renderer.setSize(w, h);
+    this.postFx.setSize(w, h);
     for (const cam of [this.camera, this.followCamera]) {
       cam.aspect = w / h;
       cam.updateProjectionMatrix();
@@ -567,6 +616,10 @@ export class Game {
   private onKeyDown = (e: KeyboardEvent) => {
     this.keys.add(e.code);
     if (!this.controls.isLocked || !this.alive || e.repeat) return;
+    if (this.reading !== null) {
+      if (["KeyE", "Space", "Enter"].includes(e.code)) this.closeFragment();
+      return;
+    }
     if (e.code === "KeyE") this.currentAction()?.run();
     if (e.code === "KeyF" && !this.hiddenIn) {
       if (this.battery > 0) this.setFlashlight(!this.flashlightOn);

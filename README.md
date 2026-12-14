@@ -20,6 +20,7 @@ Es de noche en los llanos de Venezuela. Tienes que sobrevivir hasta las 6:00 mie
 |---|---|
 | ![El Silbón](docs/screenshots/silbon.png) | ![La capilla](docs/screenshots/chapel.png) |
 | ![Tercera persona y perro guardián](docs/screenshots/third-person.png) | ![Tu leyenda escrita por IA](docs/screenshots/legend.png) |
+| ![Jump scare](docs/screenshots/jumpscare.png) | |
 
 **Objetivo:** llegar al amanecer. Para que la noche pase más rápido, enciende las **3 fogatas** con fósforos y kerosene; al hacerlo se encienden también las velas de la capilla.
 
@@ -33,8 +34,10 @@ Es de noche en los llanos de Venezuela. Tienes que sobrevivir hasta las 6:00 mie
 
 **Al terminar la noche** suena un final narrado según cómo caíste, y **Amazon Bedrock escribe tu leyenda personal** con los datos de tu partida: la hora, el lugar, lo que llevabas y lo que descubriste. Si iniciaste sesión, queda guardada en el **Libro de los Muertos**, que todos los jugadores pueden leer y escuchar, y tu puntaje entra al **ranking global**.
 
+**Lo que viene:** el juego está pensado como una antología de leyendas latinoamericanas (La Sayona, La Llorona, La Bola de Fuego…), con una noche por leyenda. Ver [docs/ROADMAP.md](docs/ROADMAP.md).
+
 ### Controles
-`WASD` moverse · `Shift` correr · `C` agacharse · `E` usar / recoger / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `Esc` pausa
+`WASD` moverse · `Shift` correr · `C` agacharse · `E` usar / recoger / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `Esc` pausa (muestra controles y objetos)
 
 ---
 
@@ -88,7 +91,7 @@ npm run dev                       # http://localhost:5173  (con ?debug: estado d
 | `src/game/` | El juego en Three.js: mundo, Silbón (IA), audio, objetos, casas y perros |
 | `src/*.tsx` | Interfaz React: menú, HUD, pantallas finales, ranking, libro y cuentas |
 | `tools/` | Script que pre-genera las narraciones con Polly + ffmpeg |
-| `docs/` | [Diseño](docs/DISENO.md) · [Leyenda](docs/LEYENDA.md) · [Operaciones en AWS](docs/OPERACIONES.md) · [Costos](docs/COSTOS.md) · [Guion del demo](docs/DEMO.md) |
+| `docs/` | [Diseño](docs/DISENO.md) · [Leyenda](docs/LEYENDA.md) · [Operaciones en AWS](docs/OPERACIONES.md) · [Costos](docs/COSTOS.md) · [Guion del demo](docs/DEMO.md) · [Roadmap](docs/ROADMAP.md) |
 
 **Despliegue:** cada push a `main` despliega solo el backend y el frontend con Amplify Hosting (`amplify.yml`). Cómo monitorear y cómo bajar todos los recursos está en [docs/OPERACIONES.md](docs/OPERACIONES.md).
 

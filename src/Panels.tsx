@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Authenticator } from "@aws-amplify/ui-react";
-import { FRAGMENT_COUNT } from "./game/content/fragments";
+import { FRAGMENT_COUNT, fragments } from "./game/content/fragments";
+import { Game } from "./game/Game";
 import { type EndingId, endingAudioUrl } from "./game/endings";
 import { t } from "./i18n";
 import { type LegendRecord, type RunRecord, latestLegends, topRuns } from "./records";
@@ -97,6 +98,31 @@ export function BookOfTheDeadPanel({ signedIn, onClose }: { signedIn: boolean; o
           <p>{legend.text}</p>
         </article>
       ))}
+    </Panel>
+  );
+}
+
+/** Re-read the fragments of the legend found so far (saved in this browser). */
+export function LegendPanel({ onClose }: { onClose: () => void }) {
+  const found = new Set(Game.loadCodex());
+  return (
+    <Panel title={t("menu.legend")} onClose={onClose}>
+      <p className="hint">{t("codex.found", { found: found.size, total: FRAGMENT_COUNT })}</p>
+      <ol className="codex">
+        {fragments().map((f, i) => (
+          <li key={i} className={found.has(i) ? "" : "locked"}>
+            <div className="meta">{f.note}</div>
+            {found.has(i) ? (
+              <>
+                <h3>{f.title}</h3>
+                <p>{f.text}</p>
+              </>
+            ) : (
+              <h3>{t("codex.locked")}</h3>
+            )}
+          </li>
+        ))}
+      </ol>
     </Panel>
   );
 }
