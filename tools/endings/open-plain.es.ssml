@@ -1,11 +1,1 @@
-<speak>
-<amazon:effect name="whispered"><prosody rate="85%" pitch="-15%">
-Dicen que esa noche el llano estaba en silencio.<break time="800ms"/>
-Hasta que escuchaste el silbido.<break time="600ms"/>
-Do... re... mi... fa... sol... la... si.<break time="1s"/>
-Lejos. Muy lejos.<break time="500ms"/> Y creíste que tenías tiempo.<break time="1s"/>
-Pero cuando el silbido se oye lejos...<break time="700ms"/> él ya está a tu lado.<break time="1200ms"/>
-Nadie encontró tu cuerpo.<break time="500ms"/> Solo un hueso más, dentro de su saco.<break time="1200ms"/>
-Y si esta noche escuchas un silbido lejano...<break time="800ms"/> no corras.<break time="600ms"/> Ya es tarde.
-</prosody></amazon:effect>
-</speak>
+<speak><prosody rate="80%" pitch="-15%">Dicen que esa noche el llano estaba en silencio.<break time="700ms"/> Hasta que escuchaste el silbido.<break time="700ms"/> Do... re... mi... fa... sol... la... si.<break time="1200ms"/> Lejos. Muy lejos.<break time="700ms"/> Y creíste que tenías tiempo.<break time="1200ms"/> Pero cuando el silbido se oye lejos...<break time="700ms"/> él ya está a tu lado.<break time="1200ms"/> Nadie encontró tu cuerpo.<break time="700ms"/> Solo un hueso más, dentro de su saco.<break time="1200ms"/> Y si esta noche escuchas un silbido lejano...<break time="700ms"/></prosody><amazon:effect name="whispered">no corras.<break time="700ms"/> Ya es tarde.</amazon:effect></speak>
