@@ -64,6 +64,11 @@ export class Silbon {
     this.clampToWorld();
   }
 
+  /** Puts him somewhere around a point (e.g. right outside a house door). */
+  placeNear(point: THREE.Vector3, radius: number) {
+    this.placeAround(point, radius);
+  }
+
   /** Something (a picked-up bone) calls him to the player's position. */
   attract(player: THREE.Vector3) {
     if (this.state === "dormant") return;

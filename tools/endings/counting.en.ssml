@@ -1,0 +1,1 @@
+<speak><amazon:effect name="whispered"><prosody rate="70%" pitch="-15%">one...<break time="900ms"/> two...<break time="900ms"/> three...<break time="900ms"/> four...<break time="900ms"/> five...<break time="900ms"/> six...<break time="900ms"/> seven.</prosody></amazon:effect></speak>

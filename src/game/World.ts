@@ -73,14 +73,39 @@ export class Campfire {
  * The llano map: fixed landmarks (chapel, houses, campfires) so players can orient,
  * random palm trees, simple colliders and place names (used later by the AI legend).
  */
+export type PlaceId = "chapel" | "house" | "campfire" | "plain";
+
+const DOG_BARK_SECONDS = 25; // how long a dog can keep barking per night
+const DOG_ALERT_DISTANCE = 24; // the dog starts barking when El Silbón is this close
+
+/** An abandoned house: a hiding place. Some have a guard dog that scares El Silbón away. */
+export class House {
+  /** Point in front of the door (where the player stands to hide / reappears). */
+  readonly door: THREE.Vector3;
+  dogStamina = DOG_BARK_SECONDS;
+  barking = false;
+  dog: THREE.Object3D | null = null;
+
+  constructor(
+    readonly position: THREE.Vector3,
+    readonly hasDog: boolean,
+  ) {
+    this.door = position.clone().add(new THREE.Vector3(0, 0, 3.6));
+  }
+
+  get dogAwake() {
+    return this.hasDog && this.dogStamina > 0;
+  }
+}
+
 export class World {
   readonly campfires: Campfire[] = [];
   readonly chapelPosition = new THREE.Vector3(0, 0, -72);
-  readonly housePositions = [
-    new THREE.Vector3(-52, 0, 18),
-    new THREE.Vector3(56, 0, 34),
-    new THREE.Vector3(42, 0, -28),
-    new THREE.Vector3(-38, 0, -46),
+  readonly houses = [
+    new House(new THREE.Vector3(-52, 0, 18), true),
+    new House(new THREE.Vector3(56, 0, 34), false),
+    new House(new THREE.Vector3(42, 0, -28), true),
+    new House(new THREE.Vector3(-38, 0, -46), false),
   ];
   chapelLit = false;
   private circles: Circle[] = [];
@@ -90,7 +115,7 @@ export class World {
   constructor(private scene: THREE.Scene) {
     this.buildSkyAndGround();
     this.buildChapel();
-    this.housePositions.forEach((p, i) => this.buildHouse(p, i * 1.3));
+    this.houses.forEach((h, i) => this.buildHouse(h, i * 1.3));
     for (const p of [new THREE.Vector3(-72, 0, -8), new THREE.Vector3(68, 0, -62), new THREE.Vector3(18, 0, 72)]) {
       const fire = new Campfire(p);
       this.campfires.push(fire);
@@ -111,6 +136,33 @@ export class World {
     this.campfires.forEach((f) => f.extinguish());
     this.chapelLit = false;
     this.chapelLight.intensity = 0;
+    this.houses.forEach((h) => {
+      h.dogStamina = DOG_BARK_SECONDS;
+      h.barking = false;
+    });
+  }
+
+  /**
+   * Dogs bark while El Silbón is near their house (and they are not exhausted).
+   * Returns the houses whose dog just started or stopped barking (for sounds and messages).
+   */
+  updateDogs(delta: number, silbon: THREE.Vector3): { started: House[]; tired: House[] } {
+    const started: House[] = [];
+    const tired: House[] = [];
+    for (const h of this.houses) {
+      if (!h.hasDog) continue;
+      const near = h.dogAwake && Math.hypot(silbon.x - h.position.x, silbon.z - h.position.z) < DOG_ALERT_DISTANCE;
+      if (near && !h.barking) started.push(h);
+      h.barking = near;
+      if (h.barking) {
+        h.dogStamina = Math.max(0, h.dogStamina - delta);
+        if (h.dogStamina === 0) {
+          h.barking = false;
+          tired.push(h);
+        }
+      }
+    }
+    return { started, tired };
   }
 
   /** Zones El Silbón cannot enter. */
@@ -119,11 +171,20 @@ export class World {
       .filter((f) => f.lit)
       .map((f) => ({ x: f.position.x, z: f.position.z, r: 6 }));
     if (this.chapelLit) zones.push({ x: this.chapelPosition.x, z: this.chapelPosition.z, r: 11 });
+    for (const h of this.houses) {
+      if (h.barking) zones.push({ x: h.position.x, z: h.position.z, r: 16 });
+    }
     return zones;
   }
 
   update(time: number) {
     this.campfires.forEach((f) => f.update(time));
+    for (const h of this.houses) {
+      if (!h.dog) continue;
+      // Barking dogs jump around; tired dogs lie down.
+      h.dog.position.y = h.barking ? Math.abs(Math.sin(time * 9)) * 0.15 : 0;
+      h.dog.rotation.z = h.hasDog && !h.dogAwake ? Math.PI / 2.2 : 0;
+    }
     if (this.chapelLit) this.chapelLight.intensity = 30 * (0.9 + Math.sin(time * 5) * 0.1);
   }
 
@@ -167,11 +228,12 @@ export class World {
   }
 
   /** Human-readable place name, e.g. for the death legend. */
-  describePlace(p: THREE.Vector3): string {
-    if (p.distanceTo(this.chapelPosition) < 18) return "cerca de la capilla";
-    if (this.housePositions.some((h) => h.distanceTo(p) < 12)) return "junto a una casa abandonada";
-    if (this.campfires.some((f) => f.position.distanceTo(p) < 10)) return "junto a una fogata";
-    return "en medio del llano abierto";
+  describePlace(p: THREE.Vector3): PlaceId {
+    const flat = new THREE.Vector3(p.x, 0, p.z);
+    if (flat.distanceTo(this.chapelPosition) < 18) return "chapel";
+    if (this.houses.some((h) => h.position.distanceTo(flat) < 12)) return "house";
+    if (this.campfires.some((f) => f.position.distanceTo(flat) < 10)) return "campfire";
+    return "plain";
   }
 
   private buildSkyAndGround() {
@@ -222,7 +284,8 @@ export class World {
     this.boxes.push({ minX: p.x - 4, maxX: p.x + 4, minZ: p.z - 5.5, maxZ: p.z + 7.5 });
   }
 
-  private buildHouse(p: THREE.Vector3, rotation: number) {
+  private buildHouse(h: House, rotation: number) {
+    const p = h.position;
     const house = new THREE.Group();
     house.position.copy(p);
     const wall = new THREE.MeshLambertMaterial({ color: 0x8a6e4e, flatShading: true });
@@ -236,6 +299,12 @@ export class World {
     door.position.set(0, 1, 2.51);
     house.add(body, roof, door);
     this.scene.add(house);
+    if (h.hasDog) {
+      h.dog = createDog();
+      h.dog.position.set(p.x + 2, 0, p.z + 4);
+      h.dog.rotation.y = 0.4;
+      this.scene.add(h.dog);
+    }
     this.boxes.push({ minX: p.x - 2.5, maxX: p.x + 2.5, minZ: p.z - 2.5, maxZ: p.z + 2.5 });
   }
 
@@ -269,4 +338,20 @@ export class World {
       placed++;
     }
   }
+}
+
+function createDog(): THREE.Group {
+  const dog = new THREE.Group();
+  const fur = new THREE.MeshLambertMaterial({ color: 0x5a4632, flatShading: true });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.3, 0.8), fur);
+  body.position.y = 0.45;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.32), fur);
+  head.position.set(0, 0.68, 0.5);
+  dog.add(body, head);
+  for (const [x, z] of [[-0.12, 0.3], [0.12, 0.3], [-0.12, -0.3], [0.12, -0.3]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.08), fur);
+    leg.position.set(x, 0.15, z);
+    dog.add(leg);
+  }
+  return dog;
 }

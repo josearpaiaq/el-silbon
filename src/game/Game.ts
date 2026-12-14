@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
-import { FRAGMENTS } from "./content/fragments";
-import { ITEM_LABELS, Items, type Pickup } from "./Items";
+import { t } from "../i18n";
+import { FRAGMENT_COUNT } from "./content/fragments";
+import { Items, type Pickup } from "./Items";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
+import { COUNTING_SECONDS, SoundFx } from "./SoundFx";
 import { WhistleAudio } from "./WhistleAudio";
-import { WORLD_LIMIT, World } from "./World";
+import { type House, type PlaceId, WORLD_LIMIT, World } from "./World";
 
 const WALK_SPEED = 4; // meters per second
 const RUN_SPEED = 6.5;
@@ -19,6 +21,8 @@ const BATTERY_SECONDS = 90; // full battery duration
 const REACH = 2.4; // pick-up / interaction distance
 const CHAPARRO_RANGE = 5;
 const FRAGMENT_READ_SECONDS = 8;
+const HIDE_SAFE_SECONDS = 15; // hiding longer than this triggers the bone counting
+const HIDE_COOLDOWN_SECONDS = 10;
 const CODEX_KEY = "silbon.codex";
 
 const NIGHT_COLOR = new THREE.Color(0x0a0d1a);
@@ -42,6 +46,8 @@ export interface GameStatus {
   firesLit: number;
   prompt: string | null; // "E — ..." hint
   message: string | null; // short feedback
+  hidden: boolean;
+  counting: boolean;
   silbonState: SilbonState;
   silbonDistance: number;
 }
@@ -51,13 +57,14 @@ export interface RunStats {
   survivedSeconds: number;
   score: number;
   clock: string;
-  place: string;
+  place: PlaceId;
   fragments: number;
   allFragments: boolean;
   inventory: Inventory;
   firesLit: number;
   nightProgress: number; // 0..1
   batteryEmpty: boolean;
+  countedAtDoor: boolean;
 }
 
 export interface GameCallbacks {
@@ -70,13 +77,18 @@ export interface GameCallbacks {
 const emptyInventory = (): Inventory => ({ matches: 0, kerosene: 0, aji: 0, chaparro: 0, bones: 0 });
 
 /**
- * One night in the llano: first-person movement, items, campfires, the chapel,
- * the night clock and El Silbón hunting the player.
+ * One night in the llano: first/third-person movement, items, campfires, the chapel,
+ * hiding in houses, guard dogs, the night clock and El Silbón hunting the player.
  */
 export class Game {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
+  /** First-person "head": moved by the controls, carries the flashlight and the audio listener. */
   private camera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
+  /** Over-the-shoulder camera used in third-person mode. */
+  private followCamera = new THREE.PerspectiveCamera(70, 1, 0.1, 500);
+  private thirdPerson = false;
+  private body = createPlayerBody();
   private controls: PointerLockControls;
   private clock = new THREE.Clock();
   private keys = new Set<string>();
@@ -85,6 +97,7 @@ export class Game {
   private items: Items;
   private silbon = new Silbon(WORLD_LIMIT);
   private whistle = new WhistleAudio();
+  private sound = new SoundFx();
   private flashlight = new THREE.SpotLight(0xfff1d0, 0, 38, 0.45, 0.5, 1.2);
 
   // Night state
@@ -101,6 +114,11 @@ export class Game {
   private messageTimer = 0;
   private readingTimer = 0;
   private statusTimer = 0;
+  // Hiding
+  private hiddenIn: House | null = null;
+  private hiddenTime = 0;
+  private hideCooldown = 0;
+  private countingLeft = 0; // > 0 while the bones are being counted at the door
 
   constructor(
     private container: HTMLElement,
@@ -112,9 +130,10 @@ export class Game {
 
     this.world = new World(this.scene);
     this.items = new Items(this.scene, this.world);
-    this.scene.add(this.silbon.mesh);
+    this.scene.add(this.silbon.mesh, this.body);
+    this.body.visible = false;
 
-    // Flashlight attached to the camera.
+    // Flashlight attached to the head camera.
     this.scene.add(this.camera);
     this.camera.add(this.flashlight);
     this.flashlight.position.set(0.3, -0.2, 0);
@@ -124,10 +143,12 @@ export class Game {
     this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
     this.controls.addEventListener("lock", () => {
       this.whistle.start();
+      this.sound.start();
       callbacks.onLockChange(true);
     });
     this.controls.addEventListener("unlock", () => {
       this.whistle.suspend();
+      this.sound.pause();
       callbacks.onLockChange(false);
     });
 
@@ -144,7 +165,7 @@ export class Game {
     this.controls.lock();
   }
 
-  /** Fragments ever read (persisted in the browser; later also in the player's account). */
+  /** Fragments ever read (persisted in the browser). */
   static loadCodex(): number[] {
     try {
       return JSON.parse(localStorage.getItem(CODEX_KEY) ?? "[]");
@@ -168,6 +189,11 @@ export class Game {
     this.fragmentsThisNight.clear();
     this.message = null;
     this.readingTimer = 0;
+    this.hiddenIn = null;
+    this.hiddenTime = 0;
+    this.hideCooldown = 0;
+    this.countingLeft = 0;
+    this.sound.stopCounting();
     this.world.resetNight();
     this.items.respawn(this.camera.position);
     this.silbon.reset(this.camera.position);
@@ -179,6 +205,7 @@ export class Game {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     this.whistle.suspend();
+    this.sound.pause();
     this.controls.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -195,7 +222,7 @@ export class Game {
     this.items.update(time);
     this.whistle.update(this.camera, this.silbon.mesh.position, playing && this.silbon.state !== "dormant");
     this.reportStatus(delta);
-    this.renderer.render(this.scene, this.camera);
+    this.render();
   };
 
   private tick(delta: number) {
@@ -204,16 +231,21 @@ export class Game {
     this.nightProgress = Math.min(1, this.nightProgress + (delta / NIGHT_SECONDS) * (allFiresLit ? 2 : 1));
     this.updateSky();
 
-    const noise = this.move(delta);
+    const noise = this.hiddenIn ? "still" : this.move(delta);
     this.updateFlashlight(delta);
+    this.updateHiding(delta);
+    this.updateDogs(delta);
+
+    const safeZones = this.world.safeZones();
+    if (this.hiddenIn) safeZones.push({ x: this.hiddenIn.position.x, z: this.hiddenIn.position.z, r: 5 });
     this.silbon.update(delta, this.camera.position, {
       noise,
       flashlightOn: this.flashlightOn,
       speedMultiplier: 1 + this.nightProgress * 0.3,
-      safeZones: this.world.safeZones(),
+      safeZones,
     });
 
-    if (this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
+    if (!this.hiddenIn && this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
     if (this.nightProgress >= 1) this.end(true);
 
     if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
@@ -256,7 +288,7 @@ export class Game {
     this.battery = Math.max(0, this.battery - delta / BATTERY_SECONDS);
     if (this.battery === 0) {
       this.setFlashlight(false);
-      this.say("La linterna se quedó sin batería");
+      this.say(t("msg.noBattery"));
     } else if (this.battery < 0.15) {
       // Low battery flicker.
       this.flashlight.intensity = Math.random() < 0.1 ? 5 : 40;
@@ -276,33 +308,94 @@ export class Game {
     (this.scene.fog as THREE.FogExp2).color.copy(color);
   }
 
+  // ---------------------------------------------------------------- houses & dogs
+
+  private updateHiding(delta: number) {
+    if (this.hideCooldown > 0) this.hideCooldown -= delta;
+    if (!this.hiddenIn) return;
+    this.hiddenTime += delta;
+
+    if (this.countingLeft > 0) {
+      this.countingLeft -= delta;
+      if (this.countingLeft <= 0) this.end(false, true); // nobody heard the counting in time
+    } else if (this.hiddenTime > HIDE_SAFE_SECONDS) {
+      // The legend: he drops his sack at the door and counts the bones.
+      this.countingLeft = this.sound.startCounting();
+      this.say(t("msg.counting"), COUNTING_SECONDS);
+    }
+  }
+
+  private hide(house: House) {
+    this.hiddenIn = house;
+    this.hiddenTime = 0;
+    this.setFlashlight(false);
+    this.camera.position.set(house.position.x, EYE_HEIGHT, house.position.z);
+    this.say(t("msg.hidden"));
+  }
+
+  private leaveHouse() {
+    const house = this.hiddenIn!;
+    const wasCounting = this.countingLeft > 0;
+    this.hiddenIn = null;
+    this.countingLeft = 0;
+    this.hideCooldown = HIDE_COOLDOWN_SECONDS;
+    this.sound.stopCounting();
+    this.camera.position.set(house.door.x, EYE_HEIGHT, house.door.z);
+    if (wasCounting) {
+      // You heard him: he was right there at the door.
+      this.silbon.placeNear(house.door, 9);
+      this.silbon.freeze(1.5);
+    }
+  }
+
+  private updateDogs(delta: number) {
+    const { started, tired } = this.world.updateDogs(delta, this.silbon.mesh.position);
+    for (const house of this.world.houses) {
+      if (!house.barking) continue;
+      // Bark every ~0.9 s; louder when the player is close to the dog.
+      if (Math.random() < delta / 0.9) {
+        const d = house.position.distanceTo(new THREE.Vector3(this.camera.position.x, 0, this.camera.position.z));
+        this.sound.bark(THREE.MathUtils.clamp(1 - d / 70, 0, 1));
+      }
+    }
+    if (started.length) this.say(t("msg.dogBarks"));
+    if (tired.length) this.say(t("msg.dogTired"));
+  }
+
   // ---------------------------------------------------------------- interaction
 
   /** What E would do right now (for the HUD prompt). */
   private currentAction(): { label: string; run: () => void } | null {
+    if (this.hiddenIn) return { label: t("prompt.leave"), run: () => this.leaveHouse() };
+
     const p = this.camera.position;
     const item = this.items.nearest(p, REACH);
-    if (item) return { label: `E — recoger ${ITEM_LABELS[item.kind]}`, run: () => this.pickUp(item) };
+    if (item) {
+      return { label: t("prompt.pickUp", { item: t(`item.${item.kind}`) }), run: () => this.pickUp(item) };
+    }
 
     const fire = this.world.campfires.find((f) => !f.lit && f.position.distanceTo(p) < REACH + 1);
     if (fire) {
       return {
-        label: "E — encender la fogata (fósforos + kerosene)",
+        label: t("prompt.campfire"),
         run: () => {
-          if (this.inventory.matches === 0) return this.say("Necesitas fósforos");
-          if (this.inventory.kerosene === 0) return this.say("Necesitas kerosene");
+          if (this.inventory.matches === 0) return this.say(t("msg.needMatches"));
+          if (this.inventory.kerosene === 0) return this.say(t("msg.needKerosene"));
           this.inventory.kerosene--;
           fire.ignite();
           const lit = this.world.campfires.filter((f) => f.lit).length;
           if (lit === this.world.campfires.length) {
             this.world.lightChapel();
-            this.say("Las velas de la capilla se encendieron. La noche pasa más rápido.");
+            this.say(t("msg.chapelLit"));
           } else {
-            this.say(`Fogata encendida (${lit}/${this.world.campfires.length}). Aquí no puede entrar.`);
+            this.say(t("msg.fireLit", { lit, total: this.world.campfires.length }));
           }
         },
       };
     }
+
+    const house = this.world.houses.find((h) => Math.hypot(h.door.x - p.x, h.door.z - p.z) < REACH);
+    if (house && this.hideCooldown <= 0) return { label: t("prompt.hide"), run: () => this.hide(house) };
     return null;
   }
 
@@ -327,13 +420,13 @@ export class Game {
       case "bone":
         this.inventory.bones++;
         this.silbon.attract(this.camera.position);
-        this.say("Algo en la oscuridad ha oído el hueso...");
+        this.say(t("msg.boneHeard"));
         return;
       case "fragment":
         this.readFragment(item.fragmentIndex!);
         return;
     }
-    this.say(`Recogiste ${ITEM_LABELS[item.kind]}`);
+    this.say(t("msg.picked", { item: t(`item.${item.kind}`) }));
   }
 
   private readFragment(index: number) {
@@ -351,12 +444,12 @@ export class Game {
   }
 
   private useChaparro() {
-    if (this.inventory.chaparro === 0) return this.say("No tienes chaparro");
-    if (this.silbon.distanceTo(this.camera.position) > CHAPARRO_RANGE) return this.say("Está demasiado lejos");
+    if (this.inventory.chaparro === 0) return this.say(t("msg.noChaparro"));
+    if (this.silbon.distanceTo(this.camera.position) > CHAPARRO_RANGE) return this.say(t("msg.tooFar"));
     this.inventory.chaparro--;
     this.silbon.knockBack(this.camera.position, 25);
     this.silbon.freeze(3);
-    this.say("¡Chaparrazo! Huyó al llano.");
+    this.say(t("msg.chaparro"));
   }
 
   private caught() {
@@ -364,18 +457,19 @@ export class Game {
       this.inventory.aji--;
       this.silbon.knockBack(this.camera.position, 20);
       this.silbon.freeze(5);
-      this.say("¡El ají lo hizo retroceder!");
+      this.say(t("msg.aji"));
       return;
     }
     this.end(false);
   }
 
-  private end(won: boolean) {
+  private end(won: boolean, countedAtDoor = false) {
     if (!this.alive) return; // caught and dawn in the same frame
     this.alive = false;
+    this.sound.stopCounting();
     this.callbacks.onFragment(null);
     const fragments = this.fragmentsThisNight.size;
-    const allFragments = fragments === FRAGMENTS.length;
+    const allFragments = fragments === FRAGMENT_COUNT;
     const fires = this.world.campfires.filter((f) => f.lit).length;
     const score =
       Math.round(this.survivedSeconds) +
@@ -397,13 +491,14 @@ export class Game {
       firesLit: fires,
       nightProgress: this.nightProgress,
       batteryEmpty: this.battery === 0,
+      countedAtDoor,
     });
     this.controls.unlock();
   }
 
-  private say(text: string) {
+  private say(text: string, seconds = 3) {
     this.message = text;
-    this.messageTimer = 3;
+    this.messageTimer = seconds;
   }
 
   private clockString() {
@@ -411,6 +506,31 @@ export class Game {
     const h = Math.floor(totalMinutes / 60) % 24;
     const m = totalMinutes % 60;
     return `${String(h).padStart(2, "0")}:${String(m - (m % 10)).padStart(2, "0")}`;
+  }
+
+  // ---------------------------------------------------------------- rendering
+
+  private render() {
+    if (!this.thirdPerson) {
+      this.body.visible = false;
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    // Body under the head, facing where the player looks; camera behind the shoulder.
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    forward.y = 0;
+    forward.normalize();
+    const p = this.camera.position;
+    this.body.visible = !this.hiddenIn;
+    this.body.position.set(p.x, 0, p.z);
+    this.body.rotation.y = Math.atan2(forward.x, forward.z);
+    this.body.scale.y = p.y / EYE_HEIGHT; // crouching
+
+    const right = new THREE.Vector3(forward.z, 0, -forward.x).multiplyScalar(-0.6);
+    this.followCamera.position.copy(p).addScaledVector(forward, -3.2).add(right).setY(p.y + 0.9);
+    this.followCamera.lookAt(p.clone().addScaledVector(forward, 4));
+    this.renderer.render(this.scene, this.followCamera);
   }
 
   /** Throttled HUD updates (React does not need 60 updates per second). */
@@ -428,6 +548,8 @@ export class Game {
       firesLit: this.world.campfires.filter((f) => f.lit).length,
       prompt: this.alive ? (this.currentAction()?.label ?? null) : null,
       message: this.message,
+      hidden: !!this.hiddenIn,
+      counting: this.countingLeft > 0,
       silbonState: this.silbon.state,
       silbonDistance: this.silbon.distanceTo(this.camera.position),
     });
@@ -436,20 +558,48 @@ export class Game {
   private resize = () => {
     const { clientWidth: w, clientHeight: h } = this.container;
     this.renderer.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+    for (const cam of [this.camera, this.followCamera]) {
+      cam.aspect = w / h;
+      cam.updateProjectionMatrix();
+    }
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
     this.keys.add(e.code);
     if (!this.controls.isLocked || !this.alive || e.repeat) return;
     if (e.code === "KeyE") this.currentAction()?.run();
-    if (e.code === "KeyF") {
+    if (e.code === "KeyF" && !this.hiddenIn) {
       if (this.battery > 0) this.setFlashlight(!this.flashlightOn);
-      else this.say("Sin batería");
+      else this.say(t("msg.noBatteryShort"));
     }
     if (e.code === "KeyQ") this.useChaparro();
+    if (e.code === "KeyV") {
+      this.thirdPerson = !this.thirdPerson;
+      this.say(t(this.thirdPerson ? "msg.camera3rd" : "msg.camera1st"));
+    }
   };
 
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
+}
+
+/** Low-poly llanero: poncho-like body, head and a wide hat. Only visible in third person. */
+function createPlayerBody(): THREE.Group {
+  const g = new THREE.Group();
+  const shirt = new THREE.MeshLambertMaterial({ color: 0x8a7a5a, flatShading: true });
+  const pants = new THREE.MeshLambertMaterial({ color: 0x2e3440, flatShading: true });
+  const skin = new THREE.MeshLambertMaterial({ color: 0x9a6b4a, flatShading: true });
+  const hat = new THREE.MeshLambertMaterial({ color: 0x5a4632, flatShading: true });
+
+  const legs = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.85, 0.25), pants);
+  legs.position.y = 0.43;
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.7, 6), shirt);
+  torso.position.y = 1.2;
+  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), skin);
+  head.position.y = 1.72;
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8), hat);
+  brim.position.y = 1.84;
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.16, 8), hat);
+  crown.position.y = 1.93;
+  g.add(legs, torso, head, brim, crown);
+  return g;
 }
