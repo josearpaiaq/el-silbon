@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Authenticator } from "@aws-amplify/ui-react";
 import { FRAGMENT_COUNT, fragments } from "./game/content/fragments";
 import { Game } from "./game/Game";
 import { type EndingId, endingAudioUrl } from "./game/endings";
 import { t } from "./i18n";
 import { type LegendRecord, type RunRecord, latestLegends, topRuns } from "./records";
+import { getSettings } from "./settings";
 
 /** Full-screen panel with a close button (menus, ranking, book). */
-function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="overlay panel" onClick={(e) => e.stopPropagation()}>
       <div className="panel-box">
@@ -72,6 +73,7 @@ export function BookOfTheDeadPanel({ signedIn, onClose }: { signedIn: boolean; o
   const listen = (ending: string, lang?: string | null) => {
     audio?.pause();
     const next = new Audio(endingAudioUrl(ending as EndingId, lang === "en" ? "en" : "es"));
+    next.volume = getSettings().volume;
     void next.play().catch(() => {});
     setAudio(next);
   };
@@ -102,27 +104,84 @@ export function BookOfTheDeadPanel({ signedIn, onClose }: { signedIn: boolean; o
   );
 }
 
-/** Re-read the fragments of the legend found so far (saved in this browser). */
-export function LegendPanel({ onClose }: { onClose: () => void }) {
-  const found = new Set(Game.loadCodex());
+/**
+ * Re-read the fragments found so far (saved in this browser) as an endless carousel:
+ * after the last one comes the first. Arrows on screen and on the keyboard.
+ */
+export function LegendPanel({ focus, onClose }: { focus?: number | null; onClose: () => void }) {
+  const found = [...new Set(Game.loadCodex())].sort((a, b) => a - b);
+  const [pos, setPos] = useState(() => Math.max(0, found.indexOf(focus ?? -1)));
+  const [direction, setDirection] = useState<"next" | "prev">("next");
+  const count = found.length;
+  const go = useCallback(
+    (step: 1 | -1) => {
+      setDirection(step === 1 ? "next" : "prev");
+      setPos((p) => (p + step + count) % count);
+    },
+    [count],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (count < 2) return;
+      if (e.code === "ArrowRight" || e.code === "KeyD") go(1);
+      if (e.code === "ArrowLeft" || e.code === "KeyA") go(-1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [count, go]);
+
+  const all = fragments();
+  const index = found[pos];
+  const f = all[index];
   return (
     <Panel title={t("menu.legend")} onClose={onClose}>
-      <p className="hint">{t("codex.found", { found: found.size, total: FRAGMENT_COUNT })}</p>
-      <ol className="codex">
-        {fragments().map((f, i) => (
-          <li key={i} className={found.has(i) ? "" : "locked"}>
-            <div className="meta">{f.note}</div>
-            {found.has(i) ? (
-              <>
-                <h3>{f.title}</h3>
-                <p>{f.text}</p>
-              </>
-            ) : (
-              <h3>{t("codex.locked")}</h3>
+      {count === 0 ? (
+        <p className="hint">{t("codex.empty")}</p>
+      ) : (
+        <div className="carousel">
+          <ol className="carousel-notes" aria-label={t("codex.found", { found: count, total: FRAGMENT_COUNT })}>
+            {all.map((n, i) => (
+              <li key={i}>
+                <button
+                  className={`${found.includes(i) ? "found" : ""} ${i === index ? "current" : ""}`}
+                  disabled={!found.includes(i)}
+                  onClick={() => {
+                    setDirection(i > index ? "next" : "prev");
+                    setPos(found.indexOf(i));
+                  }}
+                >
+                  {n.note}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <div className="carousel-stage">
+            {count > 1 && (
+              <button className="carousel-arrow" aria-label={t("codex.prev")} onClick={() => go(-1)}>
+                ‹
+              </button>
             )}
-          </li>
-        ))}
-      </ol>
+            <article key={index} className={`legend-card ${direction}`}>
+              <div className="legend-card-seal">{f.note}</div>
+              <div className="legend-card-meta">
+                {t("fragment.number", { n: index + 1, total: FRAGMENT_COUNT })}
+              </div>
+              <h3>{f.title}</h3>
+              <div className="legend-card-rule">
+                <span>♪</span>
+              </div>
+              <p>{f.text}</p>
+            </article>
+            {count > 1 && (
+              <button className="carousel-arrow" aria-label={t("codex.next")} onClick={() => go(1)}>
+                ›
+              </button>
+            )}
+          </div>
+          <p className="hint">{t("codex.position", { i: pos + 1, n: count })} · ← →</p>
+        </div>
+      )}
     </Panel>
   );
 }

@@ -396,24 +396,6 @@ button.link {
   line-height: 1.5;
 }
 
-.overlay .lang {
-  position: absolute;
-  top: 16px;
-  right: 20px;
-  display: flex;
-  gap: 12px;
-}
-
-.overlay .lang .link {
-  text-decoration: none;
-  opacity: 0.5;
-}
-
-.overlay .lang .link.active {
-  opacity: 1;
-  text-decoration: underline;
-}
-
 /* Hiding inside a house: dark vignette; pulsing red while the bones are being counted. */
 .vignette {
   position: fixed;
@@ -463,29 +445,167 @@ button.link {
 }
 
 /* Re-reading the legend. */
-.codex {
+/* Legend carousel: one parchment card at a time, endless. */
+.carousel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.carousel-notes {
+  display: flex;
+  gap: 6px;
   list-style: none;
   padding: 0;
+  margin: 0;
+}
+
+.carousel-notes button {
+  min-width: 42px;
+  padding: 4px 6px;
+  border: 1px solid rgba(232, 226, 208, 0.15);
+  background: transparent;
+  color: rgba(232, 226, 208, 0.25);
+  font: inherit;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  cursor: default;
+}
+
+.carousel-notes button.found {
+  color: #e8e2d0;
+  border-color: rgba(232, 226, 208, 0.4);
+  cursor: pointer;
+}
+
+.carousel-notes button.current {
+  background: #e8e2d0;
+  color: #1a120a;
+}
+
+.carousel-stage {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.carousel-arrow {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(232, 226, 208, 0.35);
+  background: rgba(0, 0, 0, 0.3);
+  color: #e8e2d0;
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.carousel-arrow:hover {
+  background: #e8e2d0;
+  color: #1a120a;
+}
+
+.legend-card {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+  padding: 44px 40px 34px;
+  color: #2a1d10;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(255, 248, 225, 0.9), transparent 70%),
+    radial-gradient(circle at 12% 88%, rgba(120, 72, 30, 0.35), transparent 30%),
+    radial-gradient(circle at 92% 10%, rgba(120, 72, 30, 0.3), transparent 28%),
+    linear-gradient(160deg, #e9d6a8, #d4b77c 55%, #bf9a5c);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 1px rgba(90, 55, 20, 0.5),
+    inset 0 0 0 7px rgba(233, 214, 168, 0.6),
+    inset 0 0 0 8px rgba(90, 55, 20, 0.45),
+    inset 0 0 40px rgba(90, 50, 15, 0.45),
+    0 10px 30px rgba(0, 0, 0, 0.6);
+  animation: card-in-next 0.35s ease-out;
+}
+
+.legend-card.prev {
+  animation-name: card-in-prev;
+}
+
+@keyframes card-in-next {
+  from { opacity: 0; transform: translateX(30px) rotate(0.6deg); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes card-in-prev {
+  from { opacity: 0; transform: translateX(-30px) rotate(-0.6deg); }
+  to { opacity: 1; transform: none; }
+}
+
+.legend-card-seal {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #c0392b, #7a1410 70%);
+  color: #f3dcc0;
+  font-size: 0.85rem;
+  font-weight: bold;
+  letter-spacing: 0.05em;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), inset 0 0 0 3px rgba(0, 0, 0, 0.15);
+}
+
+.legend-card-meta {
+  font-size: 0.72rem;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+.legend-card h3 {
+  margin: 8px 0 6px;
+  font-size: 1.6rem;
+  color: #3a210c;
+}
+
+.legend-card-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto 14px;
+  width: 60%;
+  color: #7a4a1e;
+}
+
+.legend-card-rule::before,
+.legend-card-rule::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid rgba(90, 55, 20, 0.5);
+}
+
+.legend-card p {
+  margin: 0;
+  font-size: 1.08rem;
+  line-height: 1.65;
   text-align: left;
 }
 
-.codex li {
-  margin-bottom: 18px;
-}
-
-.codex li.locked {
-  opacity: 0.35;
-}
-
-.codex h3 {
-  margin: 2px 0 4px;
-}
-
-.codex .meta {
-  font-size: 0.75rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  opacity: 0.6;
+.legend-card p::first-letter {
+  float: left;
+  font-size: 2.9rem;
+  line-height: 0.9;
+  padding: 4px 6px 0 0;
+  color: #7a1410;
 }
 
 /* Jump scare: red flash on top of his face. */
@@ -576,4 +696,127 @@ button.link {
 .panel-body [data-amplify-authenticator] input:focus {
   border-color: #e8e2d0 !important;
   box-shadow: 0 0 0 1px #e8e2d0 !important;
+}
+
+/* Title screen: a vertical game menu. */
+.title-screen h1 {
+  font-size: clamp(2.6rem, 7vh, 5rem);
+  letter-spacing: 0.12em;
+  margin: 0 0 0.2rem;
+}
+
+.title-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(320px, 80vw);
+  margin: 1rem auto 0.8rem;
+}
+
+.title-menu button {
+  width: 100%;
+  padding: 0.55rem 1rem;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}
+
+/* Story intro: one line at a time over black. */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10vw;
+  background: radial-gradient(ellipse at center, #120d09 0%, #000 70%);
+  color: #efe7d2;
+  font-family: Georgia, "Times New Roman", serif;
+  text-align: center;
+}
+
+.intro-line {
+  max-width: 760px;
+  font-size: clamp(1.3rem, 2.6vw, 2rem);
+  line-height: 1.5;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.9s ease, transform 0.9s ease;
+}
+
+.intro-line.visible {
+  opacity: 1;
+  transform: none;
+}
+
+.intro-start {
+  cursor: pointer;
+  font-size: 1.3rem;
+  letter-spacing: 0.06em;
+  animation: intro-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes intro-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+.intro .intro-skip {
+  position: absolute;
+  right: 24px;
+  bottom: 20px;
+  opacity: 0.5;
+  font-size: 0.9rem;
+}
+
+/* Settings panel */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
+  padding: 0.4rem 0;
+}
+
+.settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.settings label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.settings input[type="range"] {
+  width: 100%;
+  accent-color: #e8e2d0;
+}
+
+.settings input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #e8e2d0;
+}
+
+.settings .segmented {
+  display: flex;
+  gap: 8px;
+}
+
+.settings .segmented button {
+  flex: 1;
+  padding: 0.5rem;
+  border: 1px solid rgba(232, 226, 208, 0.3);
+  background: transparent;
+  color: #e8e2d0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.settings .segmented button.active {
+  background: #e8e2d0;
+  color: #0b0907;
 }

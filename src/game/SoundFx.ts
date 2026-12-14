@@ -6,17 +6,34 @@ import { getLang } from "../i18n";
  */
 export class SoundFx {
   private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private volume = 1;
   private ambience = new Audio("/audio/ambience-llano.mp3");
   private counting: HTMLAudioElement | null = null;
+  /** Recorded barks (public/audio/sfx/bark-N.mp3), if present. Otherwise barks are synthesized. */
+  private barkSamples: AudioBuffer[] = [];
 
   constructor() {
     this.ambience.loop = true;
-    this.ambience.volume = 0.45;
+    this.ambience.volume = AMBIENCE_VOLUME;
+  }
+
+  /** Master volume from the settings, 0..1. */
+  setVolume(volume: number) {
+    this.volume = volume;
+    this.ambience.volume = AMBIENCE_VOLUME * volume;
+    if (this.counting) this.counting.volume = volume;
+    if (this.master) this.master.gain.value = volume;
   }
 
   /** Must be called from a user gesture (browser autoplay policy). */
   start() {
-    this.ctx ??= new AudioContext();
+    if (!this.ctx) {
+      this.ctx = new AudioContext();
+      this.master = new GainNode(this.ctx, { gain: this.volume });
+      this.master.connect(this.ctx.destination);
+      void this.loadBarkSamples(this.ctx);
+    }
     void this.ctx.resume();
     void this.ambience.play().catch(() => {});
     void this.counting?.play().catch(() => {});
@@ -28,35 +45,53 @@ export class SoundFx {
     this.counting?.pause();
   }
 
-  /** Two short barks. volume 0..1 (by distance to the player). */
+  private async loadBarkSamples(ctx: AudioContext) {
+    for (let i = 1; i <= BARK_SAMPLE_COUNT; i++) {
+      try {
+        const res = await fetch(`/audio/sfx/bark-${i}.mp3`);
+        if (!res.ok || !res.headers.get("content-type")?.includes("audio")) continue;
+        this.barkSamples.push(await ctx.decodeAudioData(await res.arrayBuffer()));
+      } catch {
+        // missing or undecodable: keep the synthesized bark
+      }
+    }
+  }
+
+  /** A short burst of barks. volume 0..1 (by distance: far barks are quieter and muffled). */
   bark(volume: number) {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== "running" || volume <= 0.01) return;
-    for (const offset of [0, 0.28]) {
-      const t = ctx.currentTime + offset;
-      const noise = new AudioBufferSourceNode(ctx, { buffer: noiseBuffer(ctx) });
-      const tone = new OscillatorNode(ctx, { type: "sawtooth", frequency: 420 });
-      tone.frequency.setValueAtTime(420, t);
-      tone.frequency.exponentialRampToValueAtTime(260, t + 0.15);
-      const filter = new BiquadFilterNode(ctx, { type: "bandpass", frequency: 800, Q: 1.2 });
-      const env = new GainNode(ctx, { gain: 0 });
-      env.gain.setValueAtTime(0, t);
-      env.gain.linearRampToValueAtTime(0.5 * volume, t + 0.02);
-      env.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
-      noise.connect(filter);
-      tone.connect(filter);
-      filter.connect(env).connect(ctx.destination);
-      noise.start(t);
-      tone.start(t);
-      noise.stop(t + 0.2);
-      tone.stop(t + 0.2);
+    if (!ctx || !this.master || ctx.state !== "running" || volume <= 0.01) return;
+    const t = ctx.currentTime;
+    // Distance: quieter, darker and with more of the plains' echo.
+    const distance = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 1200 + 6000 * volume });
+    const gain = new GainNode(ctx, { gain: volume });
+    const echo = new DelayNode(ctx, { delayTime: 0.11 });
+    const echoGain = new GainNode(ctx, { gain: 0.3 * (1 - volume) + 0.08 });
+    distance.connect(gain).connect(this.master);
+    gain.connect(echo).connect(echoGain).connect(this.master);
+
+    if (this.barkSamples.length) {
+      const src = new AudioBufferSourceNode(ctx, {
+        buffer: this.barkSamples[Math.floor(Math.random() * this.barkSamples.length)],
+        playbackRate: 0.92 + Math.random() * 0.16,
+      });
+      src.connect(distance);
+      src.start(t);
+      return;
+    }
+    const count = 2 + Math.floor(Math.random() * 2);
+    const pitch = 0.85 + Math.random() * 0.3; // each dog sounds a bit different
+    let at = t;
+    for (let i = 0; i < count; i++) {
+      synthBark(ctx, distance, at, pitch * (1 - i * 0.04));
+      at += 0.24 + Math.random() * 0.12;
     }
   }
 
   /** Jump scare: a distorted, rising shriek of the whistle notes plus a noise burst. */
   scream() {
     const ctx = this.ctx;
-    if (!ctx || ctx.state !== "running") return;
+    if (!ctx || !this.master || ctx.state !== "running") return;
     const t = ctx.currentTime;
     const master = new GainNode(ctx, { gain: 0 });
     master.gain.setValueAtTime(0, t);
@@ -64,7 +99,7 @@ export class SoundFx {
     master.gain.setValueAtTime(0.8, t + 0.5);
     master.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
     const shaper = new WaveShaperNode(ctx, { curve: distortionCurve() });
-    shaper.connect(master).connect(ctx.destination);
+    shaper.connect(master).connect(this.master!);
 
     for (const f of [1047, 1109, 1568]) {
       // C6, C#6 and G6: a dissonant version of his own notes
@@ -88,6 +123,7 @@ export class SoundFx {
   startCounting(): number {
     this.stopCounting();
     this.counting = new Audio(`/audio/endings/counting.${getLang()}.mp3`);
+    this.counting.volume = this.volume;
     void this.counting.play().catch(() => {});
     return COUNTING_SECONDS;
   }
@@ -95,6 +131,54 @@ export class SoundFx {
   stopCounting() {
     this.counting?.pause();
     this.counting = null;
+  }
+}
+
+const AMBIENCE_VOLUME = 0.45;
+const BARK_SAMPLE_COUNT = 4;
+
+/**
+ * One synthesized bark: a harsh, pitch-bent voice (fundamental + rough subharmonic)
+ * shaped by two mouth formants, with a breathy noise attack.
+ */
+function synthBark(ctx: AudioContext, out: AudioNode, t: number, pitch: number) {
+  const dur = 0.16 + Math.random() * 0.05;
+  const f0 = 430 * pitch;
+  const voice = new OscillatorNode(ctx, { type: "sawtooth" });
+  voice.frequency.setValueAtTime(f0 * 0.75, t);
+  voice.frequency.exponentialRampToValueAtTime(f0 * 1.25, t + 0.035); // "w-"
+  voice.frequency.exponentialRampToValueAtTime(f0 * 0.6, t + dur); // "-oof"
+  const rough = new OscillatorNode(ctx, { type: "square" });
+  rough.frequency.setValueAtTime(f0 * 0.38, t);
+  rough.frequency.exponentialRampToValueAtTime(f0 * 0.3, t + dur);
+  const roughGain = new GainNode(ctx, { gain: 0.35 });
+  const breath = new AudioBufferSourceNode(ctx, { buffer: noiseBuffer(ctx) });
+  const breathGain = new GainNode(ctx, { gain: 0.6 });
+  breathGain.gain.setValueAtTime(0.6, t);
+  breathGain.gain.exponentialRampToValueAtTime(0.05, t + 0.06);
+
+  const shaper = new WaveShaperNode(ctx, { curve: distortionCurve(), oversample: "2x" });
+  const pre = new GainNode(ctx, { gain: 0.4 });
+  const formant1 = new BiquadFilterNode(ctx, { type: "bandpass", frequency: 950 * pitch, Q: 2.5 });
+  const formant2 = new BiquadFilterNode(ctx, { type: "bandpass", frequency: 2300 * pitch, Q: 4 });
+  const formant2Gain = new GainNode(ctx, { gain: 0.5 });
+  const body = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 4000 });
+  const env = new GainNode(ctx, { gain: 0 });
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(1.4, t + 0.008);
+  env.gain.setTargetAtTime(0.9, t + 0.02, 0.03);
+  env.gain.setTargetAtTime(0, t + dur * 0.7, 0.03);
+
+  voice.connect(pre);
+  rough.connect(roughGain).connect(pre);
+  breath.connect(breathGain).connect(pre);
+  pre.connect(shaper);
+  shaper.connect(formant1).connect(body);
+  shaper.connect(formant2).connect(formant2Gain).connect(body);
+  body.connect(env).connect(out);
+  for (const node of [voice, rough, breath]) {
+    node.start(t);
+    node.stop(t + dur + 0.2);
   }
 }
 

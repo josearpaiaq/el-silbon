@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 import { t } from "../i18n";
-import { FRAGMENT_COUNT } from "./content/fragments";
+import { FRAGMENT_COUNT, fragments } from "./content/fragments";
 import { type ItemKind, Items, type Pickup } from "./Items";
 import { PostFx } from "./PostFx";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
 import { COUNTING_SECONDS, SoundFx } from "./SoundFx";
 import { WhistleAudio } from "./WhistleAudio";
+import { onSettings } from "../settings";
+import { NIGHT_COUNT, nightConfig } from "./nights";
 import { FIRES_FOR_CHAPEL, type House, type PlaceId, WORLD_LIMIT, World } from "./World";
 
 const WALK_SPEED = 4; // meters per second
@@ -17,7 +19,6 @@ const CROUCH_EYE_HEIGHT = 1.0;
 const PLAYER_RADIUS = 0.4;
 const STAMINA_SECONDS = 5; // full sprint duration
 const STAMINA_REGEN_PER_SECOND = 0.12;
-const NIGHT_SECONDS = 480; // 18:00 → 06:00 in 8 real minutes
 const BATTERY_SECONDS = 90; // full battery duration
 const REACH = 2.4; // interaction distance (campfires, house doors)
 const PICKUP_RADIUS = 1.6; // items are picked up automatically when you walk over them
@@ -65,6 +66,7 @@ export interface GameStatus {
   safe: boolean;
   silbonState: SilbonState;
   silbonDistance: number;
+  night: number;
 }
 
 export interface RunStats {
@@ -80,13 +82,15 @@ export interface RunStats {
   nightProgress: number; // 0..1
   batteryEmpty: boolean;
   countedAtDoor: boolean;
+  night: number;
 }
 
 export interface GameCallbacks {
   onLockChange: (locked: boolean) => void;
   onEnd: (stats: RunStats) => void;
   onStatus: (status: GameStatus) => void;
-  onFragment: (index: number | null) => void; // null = close the reading panel
+  /** L pressed: pause and open the legend, focused on this fragment (null = the first one). */
+  onOpenLegend: (focus: number | null) => void;
 }
 
 const emptyInventory = (): Inventory => ({ matches: 0, kerosene: 0, aji: 0, chaparro: 0, bones: 0 });
@@ -125,6 +129,7 @@ export class Game {
   private silbon = new Silbon(WORLD_LIMIT);
   private whistle = new WhistleAudio();
   private sound = new SoundFx();
+  private unsubscribeSettings: () => void;
   private flashlight = new THREE.SpotLight(0xfff1d0, 0, 38, 0.45, 0.5, 1.2);
   /** A candle inside the house you hide in (one shared light, moved from house to house). */
   private candle = new THREE.PointLight(0xffa860, 0, 7, 1.5);
@@ -135,7 +140,10 @@ export class Game {
   /** Jump scare in progress (he caught you): the end screen comes after it. */
   private scare: { time: number; countedAtDoor: boolean; base: THREE.Vector3 } | null = null;
   /** Fragment being read: the whole world is frozen until the player closes it. */
-  private reading: number | null = null;
+  /** Campaign night being played, 1..NIGHT_COUNT. */
+  night = 1;
+  /** Last fragment picked up this night (L opens the legend on it). */
+  private lastFragment: number | null = null;
   private nightProgress = 0; // 0..1
   private survivedSeconds = 0;
   private stamina = 1;
@@ -197,6 +205,11 @@ export class Game {
       this.sound.pause();
       callbacks.onLockChange(false);
     });
+    this.unsubscribeSettings = onSettings((s) => {
+      this.controls.pointerSpeed = s.sensitivity;
+      this.whistle.setVolume(s.volume);
+      this.sound.setVolume(s.volume);
+    });
 
     this.reset();
     this.resize();
@@ -225,15 +238,16 @@ export class Game {
     }
   }
 
-  /** Starts a new night. */
-  reset() {
+  /** Starts a night of the campaign (default: replay the current one). */
+  reset(night = this.night) {
+    this.night = Math.min(Math.max(night, 1), NIGHT_COUNT);
     this.camera.position.set(0, EYE_HEIGHT, 0);
     this.camera.rotation.set(0, 0, 0);
     this.lastPosition.copy(this.camera.position);
     this.alive = true;
     this.ended = false;
     this.scare = null;
-    this.reading = null;
+    this.lastFragment = null;
     this.nightProgress = 0;
     this.survivedSeconds = 0;
     this.stamina = 1;
@@ -242,7 +256,7 @@ export class Game {
     this.setFlashlight(false);
     this.inventory = { ...emptyInventory(), matches: 1 }; // you always carry matches
     this.fragmentsThisNight.clear();
-    this.say(t("msg.intro"), 9);
+    this.say(t(this.night === 1 ? "msg.intro" : "msg.introLater"), 9);
     this.hiddenIn = null;
     this.candle.intensity = 0;
     this.hiddenTime = 0;
@@ -250,8 +264,8 @@ export class Game {
     this.countingLeft = 0;
     this.sound.stopCounting();
     this.world.resetNight();
-    this.items.respawn(this.camera.position);
-    this.silbon.reset(this.camera.position);
+    this.items.respawn(this.camera.position, nightConfig(this.night).spawn);
+    this.silbon.reset(this.camera.position, nightConfig(this.night).dormantSeconds);
   }
 
   dispose() {
@@ -261,6 +275,7 @@ export class Game {
     window.removeEventListener("keyup", this.onKeyUp);
     this.whistle.suspend();
     this.sound.pause();
+    this.unsubscribeSettings();
     this.controls.dispose();
     this.postFx.dispose();
     this.renderer.dispose();
@@ -272,18 +287,16 @@ export class Game {
     this.frameId = requestAnimationFrame(this.loop);
     const delta = Math.min(this.clock.getDelta(), 0.1);
     const time = this.clock.elapsedTime;
-    const playing = this.controls.isLocked && this.alive && this.reading === null;
+    const playing = this.controls.isLocked && this.alive;
 
     if (playing) this.tick(delta);
     if (this.scare) this.updateScare(delta);
-    if (this.reading === null) {
-      this.world.update(time);
-      this.items.update(time);
-    }
+    this.world.update(time);
+    this.items.update(time);
     this.whistle.update(this.camera, this.silbon.mesh.position, playing && this.silbon.state !== "dormant");
     this.reportStatus(delta);
     // Hold Space to look back over your shoulder (smooth 180° turn).
-    const wantsLookBack = this.keys.has("Space") && this.alive && this.reading === null && !this.scare;
+    const wantsLookBack = this.keys.has("Space") && this.alive && !this.scare;
     this.lookBack = THREE.MathUtils.clamp(this.lookBack + (wantsLookBack ? delta : -delta) * 6, 0, 1);
     this.render(time);
   };
@@ -291,7 +304,7 @@ export class Game {
   private tick(delta: number) {
     this.survivedSeconds += delta;
     const allFiresLit = this.world.chapelLit;
-    this.nightProgress = Math.min(1, this.nightProgress + (delta / NIGHT_SECONDS) * (allFiresLit ? 2 : 1));
+    this.nightProgress = Math.min(1, this.nightProgress + (delta / nightConfig(this.night).seconds) * (allFiresLit ? 2 : 1));
     this.updateSky();
 
     const noise = this.hiddenIn ? "still" : this.move(delta);
@@ -310,7 +323,8 @@ export class Game {
     this.silbon.update(delta, this.camera.position, {
       noise,
       flashlightOn: this.flashlightOn,
-      speedMultiplier: 1 + this.nightProgress * 0.3,
+      speedMultiplier: nightConfig(this.night).silbonSpeed * (1 + this.nightProgress * 0.3),
+      perception: nightConfig(this.night).perception,
       safeZones,
     });
 
@@ -463,7 +477,6 @@ export class Game {
 
   /** What E would do right now (for the HUD prompt). */
   private currentAction(): { label: string; run: () => void } | null {
-    if (this.reading !== null) return { label: t("prompt.closeFragment"), run: () => this.closeFragment() };
     if (this.hiddenIn) return { label: t("prompt.leave"), run: () => this.leaveHouse() };
 
     const p = this.camera.position;
@@ -527,6 +540,7 @@ export class Game {
     this.say(t("msg.picked", { item: t(`item.${item.kind}`) }));
   }
 
+  /** Fragments don't pause the night: they go to the codex, and L opens it to read them. */
   private readFragment(index: number) {
     this.fragmentsThisNight.add(index);
     const codex = new Set(Game.loadCodex());
@@ -536,14 +550,14 @@ export class Game {
     } catch {
       // Storage unavailable (private mode): the codex just won't persist.
     }
-    this.reading = index;
-    this.callbacks.onFragment(index);
+    this.lastFragment = index;
+    this.say(t("msg.fragmentFound", { title: fragments()[index].title }), 6);
   }
 
-  private closeFragment() {
-    this.reading = null;
-    this.silbon.freeze(1.5); // a moment to get your bearings back
-    this.callbacks.onFragment(null);
+  /** Pauses the night and shows the legend (L). */
+  private openLegend() {
+    this.callbacks.onOpenLegend(this.lastFragment);
+    this.controls.unlock();
   }
 
   private useChaparro() {
@@ -598,17 +612,18 @@ export class Game {
     this.ended = true;
     this.alive = false;
     this.sound.stopCounting();
-    this.callbacks.onFragment(null);
     const fragments = this.fragmentsThisNight.size;
     const allFragments = fragments === FRAGMENT_COUNT;
     const fires = this.world.campfires.filter((f) => f.lit).length;
-    const score =
-      Math.round(this.survivedSeconds) +
-      fragments * 100 +
-      this.inventory.bones * 50 +
-      fires * 150 +
-      (won ? 1000 : 0) +
-      (won && allFragments ? 2000 : 0);
+    const score = Math.round(
+      (Math.round(this.survivedSeconds) +
+        fragments * 100 +
+        this.inventory.bones * 50 +
+        fires * 150 +
+        (won ? 1000 : 0) +
+        (won && allFragments ? 2000 : 0)) *
+        nightConfig(this.night).scoreFactor,
+    );
 
     this.callbacks.onEnd({
       won,
@@ -623,6 +638,7 @@ export class Game {
       nightProgress: this.nightProgress,
       batteryEmpty: this.battery === 0,
       countedAtDoor,
+      night: this.night,
     });
     this.controls.unlock();
   }
@@ -781,6 +797,7 @@ export class Game {
       flashlightOn: this.flashlightOn,
       inventory: { ...this.inventory },
       fragments: this.fragmentsThisNight.size,
+      night: this.night,
       firesLit: this.world.campfires.filter((f) => f.lit).length,
       prompt: this.alive ? (this.currentAction()?.label ?? null) : null,
       message: this.message,
@@ -807,10 +824,6 @@ export class Game {
   private onKeyDown = (e: KeyboardEvent) => {
     this.keys.add(e.code);
     if (!this.controls.isLocked || !this.alive || e.repeat) return;
-    if (this.reading !== null) {
-      if (["KeyE", "Space", "Enter"].includes(e.code)) this.closeFragment();
-      return;
-    }
     if (e.code === "KeyE") this.currentAction()?.run();
     if (e.code === "KeyF" && !this.hiddenIn) {
       if (this.battery > 0) this.setFlashlight(!this.flashlightOn);
@@ -818,6 +831,7 @@ export class Game {
     }
     if (e.code === "KeyQ") this.useChaparro();
     if (e.code === "KeyM") this.showMinimap = !this.showMinimap;
+    if (e.code === "KeyL") this.openLegend();
     if (e.code === "KeyV") {
       this.thirdPerson = !this.thirdPerson;
       this.say(t(this.thirdPerson ? "msg.camera3rd" : "msg.camera1st"));
