@@ -162,17 +162,23 @@ export function LegendPanel({ focus, onClose }: { focus?: number | null; onClose
                 ‹
               </button>
             )}
-            <article key={index} className={`legend-card ${direction}`}>
-              <div className="legend-card-seal">{f.note}</div>
-              <div className="legend-card-meta">
-                {t("fragment.number", { n: index + 1, total: FRAGMENT_COUNT })}
-              </div>
-              <h3>{f.title}</h3>
-              <div className="legend-card-rule">
-                <span>♪</span>
-              </div>
-              <p>{f.text}</p>
-            </article>
+            <div className="card-stack">
+              {/* The other fragments found, piled underneath like a deck. */}
+              {Array.from({ length: Math.min(count - 1, 3) }, (_, i) => (
+                <div key={i} className={`legend-card stacked stacked-${i + 1}`} aria-hidden />
+              ))}
+              <article key={index} className={`legend-card ${direction}`}>
+                <div className="legend-card-seal">{f.note}</div>
+                <div className="legend-card-meta">
+                  {t("fragment.number", { n: index + 1, total: FRAGMENT_COUNT })}
+                </div>
+                <h3>{f.title}</h3>
+                <div className="legend-card-rule">
+                  <span>♪</span>
+                </div>
+                <p>{f.text}</p>
+              </article>
+            </div>
             {count > 1 && (
               <button className="carousel-arrow" aria-label={t("codex.next")} onClick={() => go(1)}>
                 ›

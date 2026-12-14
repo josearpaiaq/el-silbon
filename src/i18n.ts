@@ -5,7 +5,8 @@ const STORAGE_KEY = "silbon.lang";
 
 const es = {
   "help.legend": "leer la leyenda (pausa)",
-  "msg.fragmentFound": "📜 Encontraste «{title}» · L para leerlo",
+  "prompt.closeFragment": "E — guardar el fragmento",
+  "fragment.hint": "L — ver todos (pausa)",
   "msg.introLater": "Él ya conoce tu olor. Enciende fuego pronto y no te alejes de la luz.",
   "hud.night": "Noche {n}/{total}",
   "end.wonNight": "Sobreviviste la noche {n} de {total}",
@@ -72,7 +73,7 @@ const es = {
   "help.chaparro": "chaparro: lo aleja con Q",
   "help.battery": "baterías: recargan la linterna",
   "help.bone": "hueso: da puntos, pero lo atrae",
-  "help.fragment": "fragmento: parte de la leyenda (L para leerla)",
+  "help.fragment": "fragmento: parte de la leyenda (se lee al recogerlo; L para releer)",
   "help.house": "casas y perros: refugio por un rato",
   "codex.locked": "Aún no encontrado",
   "fragment.number": "fragmento {n} de {total}",
@@ -148,7 +149,8 @@ export type Key = keyof typeof es;
 
 const en: Record<Key, string> = {
   "help.legend": "read the legend (pauses)",
-  "msg.fragmentFound": "📜 You found “{title}” · L to read it",
+  "prompt.closeFragment": "E — put the fragment away",
+  "fragment.hint": "L — see all (pauses)",
   "msg.introLater": "He knows your scent now. Light a fire soon and stay close to the light.",
   "hud.night": "Night {n}/{total}",
   "end.wonNight": "You survived night {n} of {total}",
@@ -215,7 +217,7 @@ const en: Record<Key, string> = {
   "help.chaparro": "chaparro: drives him away with Q",
   "help.battery": "batteries: recharge the flashlight",
   "help.bone": "bone: points, but it draws him to you",
-  "help.fragment": "fragment: part of the legend (L to read it)",
+  "help.fragment": "fragment: part of the legend (read on pickup; L to re-read)",
   "help.house": "houses and dogs: shelter for a while",
   "codex.locked": "Not found yet",
   "fragment.number": "fragment {n} of {total}",

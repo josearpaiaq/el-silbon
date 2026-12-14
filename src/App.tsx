@@ -3,7 +3,7 @@ import { I18n } from "aws-amplify/utils";
 import { EndScreen } from "./EndScreen";
 import { Intro } from "./Intro";
 import { AuthPanel, BookOfTheDeadPanel, LeaderboardPanel, LegendPanel, Panel } from "./Panels";
-import { FRAGMENT_COUNT } from "./game/content/fragments";
+import { FRAGMENT_COUNT, fragments } from "./game/content/fragments";
 import { Game, type GameStatus, type RunStats } from "./game/Game";
 import { NIGHT_COUNT } from "./game/nights";
 import { type Key, type Lang, getLang, setLang, t } from "./i18n";
@@ -335,6 +335,27 @@ function Help() {
   );
 }
 
+/** The fragment just found, held up on screen while the night goes on. */
+function HeldFragment({ index }: { index: number }) {
+  const f = fragments()[index];
+  return (
+    <div className="held-fragment">
+      <article className="legend-card">
+        <div className="legend-card-seal">{f.note}</div>
+        <div className="legend-card-meta">{t("fragment.number", { n: index + 1, total: FRAGMENT_COUNT })}</div>
+        <h3>{f.title}</h3>
+        <div className="legend-card-rule">
+          <span>♪</span>
+        </div>
+        <p>{f.text}</p>
+        <div className="legend-card-hint">
+          {t("fragment.hint")}
+        </div>
+      </article>
+    </div>
+  );
+}
+
 function Hud({ status }: { status: GameStatus }) {
   const inv = status.inventory;
   if (status.scaring) return <div className="scare-flash" />;
@@ -360,6 +381,7 @@ function Hud({ status }: { status: GameStatus }) {
       {status.safe && !status.hidden && <div className="safe">{t("hud.safe")}</div>}
       {status.prompt && <div className="prompt">{status.prompt}</div>}
       {status.message && <div className="message">{status.message}</div>}
+      {status.reading !== null && <HeldFragment index={status.reading} />}
       <div className="hud-bottom">
         <div className="bar">
           <div style={{ width: `${status.stamina * 100}%` }} />

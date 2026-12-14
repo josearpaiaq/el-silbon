@@ -67,6 +67,8 @@ export interface GameStatus {
   silbonState: SilbonState;
   silbonDistance: number;
   night: number;
+  /** Fragment shown on screen right after picking it up, if any. */
+  reading: number | null;
 }
 
 export interface RunStats {
@@ -139,11 +141,12 @@ export class Game {
   private ended = false;
   /** Jump scare in progress (he caught you): the end screen comes after it. */
   private scare: { time: number; countedAtDoor: boolean; base: THREE.Vector3 } | null = null;
-  /** Fragment being read: the whole world is frozen until the player closes it. */
   /** Campaign night being played, 1..NIGHT_COUNT. */
   night = 1;
   /** Last fragment picked up this night (L opens the legend on it). */
   private lastFragment: number | null = null;
+  /** Fragment shown on screen right after picking it up (the night keeps running), and for how long. */
+  private reading: { index: number; timeLeft: number } | null = null;
   private nightProgress = 0; // 0..1
   private survivedSeconds = 0;
   private stamina = 1;
@@ -248,6 +251,7 @@ export class Game {
     this.ended = false;
     this.scare = null;
     this.lastFragment = null;
+    this.reading = null;
     this.nightProgress = 0;
     this.survivedSeconds = 0;
     this.stamina = 1;
@@ -332,6 +336,7 @@ export class Game {
     else if (!this.hiddenIn && this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
 
     if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
+    if (this.reading && (this.reading.timeLeft -= delta) <= 0) this.reading = null;
   }
 
   private move(delta: number): PlayerNoise {
@@ -507,6 +512,7 @@ export class Game {
 
     const house = this.world.houses.find((h) => Math.hypot(h.door.x - p.x, h.door.z - p.z) < REACH);
     if (house && this.hideCooldown <= 0) return { label: t("prompt.hide"), run: () => this.hide(house) };
+    if (this.reading) return { label: t("prompt.closeFragment"), run: () => (this.reading = null) };
     return null;
   }
 
@@ -551,7 +557,9 @@ export class Game {
       // Storage unavailable (private mode): the codex just won't persist.
     }
     this.lastFragment = index;
-    this.say(t("msg.fragmentFound", { title: fragments()[index].title }), 6);
+    // Long enough to read it calmly (~3 words per second), E puts it away sooner.
+    const words = fragments()[index].text.split(/\s+/).length;
+    this.reading = { index, timeLeft: Math.max(8, words / 3 + 3) };
   }
 
   /** Pauses the night and shows the legend (L). */
@@ -808,6 +816,7 @@ export class Game {
       safe: this.isSafe(),
       silbonState: this.silbon.state,
       silbonDistance: this.silbon.distanceTo(this.camera.position),
+      reading: this.alive ? (this.reading?.index ?? null) : null,
     });
   }
 
