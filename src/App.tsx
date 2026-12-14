@@ -9,8 +9,8 @@ import { usePlayer } from "./player";
 
 type Screen = "menu" | "playing" | "paused" | "ended";
 
-// Debug info while tuning the AI: add ?debug to the URL.
-const DEBUG = new URLSearchParams(window.location.search).has("debug");
+// Debug info and console cheats (window.__game): only in `npm run dev`, with ?debug in the URL.
+const DEBUG = import.meta.env.DEV && new URLSearchParams(window.location.search).has("debug");
 
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
