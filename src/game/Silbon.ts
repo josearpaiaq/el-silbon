@@ -208,47 +208,97 @@ function createMouth(): THREE.Mesh {
 
 function createSilbonMesh(eyes: THREE.Mesh[]): THREE.Group {
   const group = new THREE.Group();
-  const cloth = new THREE.MeshLambertMaterial({ color: 0x0d0d0f, flatShading: true });
-  const skin = new THREE.MeshLambertMaterial({ color: 0x2a2620, flatShading: true });
+  const cloth = new THREE.MeshLambertMaterial({ color: 0x0d0d0f, flatShading: true, side: THREE.DoubleSide });
+  const rag = new THREE.MeshLambertMaterial({ color: 0x1c1814, flatShading: true, side: THREE.DoubleSide });
+  const skin = new THREE.MeshLambertMaterial({ color: 0x3a342a, flatShading: true });
+  const bone = new THREE.MeshLambertMaterial({ color: 0xb8ae96, flatShading: true });
   const sackMaterial = new THREE.MeshLambertMaterial({ color: 0x3b3022, flatShading: true });
+  const add = (mesh: THREE.Mesh, x: number, y: number, z: number) => {
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
 
-  // Very tall, thin body (~3 m).
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.45, 2.5, 5), cloth);
-  body.position.y = 1.25;
-  group.add(body);
-
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), skin);
-  head.position.y = 2.75;
-  group.add(head);
-
-  // Wide llanero hat (sombrero).
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 0.04, 8), cloth);
-  brim.position.y = 2.92;
-  group.add(brim);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 0.25, 8), cloth);
-  crown.position.y = 3.05;
-  group.add(crown);
-
-  // Long thin arms.
+  // Long, thin legs (~1.3 m) with ragged trousers.
   for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 1.6, 4), cloth);
-    arm.position.set(0.3 * side, 1.7, 0);
-    arm.rotation.z = 0.12 * side;
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.35, 5), cloth), 0.12 * side, 0.68, 0);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.28), cloth), 0.12 * side, 0.04, 0.06); // bare feet
+  }
+
+  // Narrow torso and a torn poncho hanging from the shoulders.
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 1.0, 6), cloth), 0, 1.85, 0);
+  const poncho = new THREE.ConeGeometry(0.62, 1.35, 12, 2, true);
+  const pos = poncho.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) < -0.6) pos.setY(i, pos.getY(i) - Math.random() * 0.35); // ragged hem
+  }
+  poncho.computeVertexNormals();
+  add(new THREE.Mesh(poncho, rag), 0, 1.9, 0);
+
+  // Arms that hang down to his knees, ending in bony hands with long fingers.
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group();
+    arm.position.set(0.3 * side, 2.4, 0);
+    arm.rotation.z = 0.1 * side;
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.045, 0.75, 5), cloth);
+    upper.position.y = -0.38;
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.75, 5), skin);
+    fore.position.set(0, -1.1, 0.06);
+    fore.rotation.x = -0.15;
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.12, 0.05), skin);
+    hand.position.set(0, -1.52, 0.12);
+    arm.add(upper, fore, hand);
+    for (let f = 0; f < 4; f++) {
+      const finger = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.22, 3), bone);
+      finger.position.set(-0.03 + f * 0.02, -1.68, 0.14);
+      finger.rotation.x = -0.25;
+      arm.add(finger);
+    }
     group.add(arm);
   }
 
-  // Sack of bones on his back.
-  const sack = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45, 0), sackMaterial);
-  sack.scale.set(1, 1.3, 0.8);
-  sack.position.set(0, 1.9, -0.45);
-  group.add(sack);
-
-  // Two faint eyes, barely visible through the fog.
+  // Gaunt, skull-like head with sunken eye sockets and a jaw.
+  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), skin);
+  head.scale.set(0.9, 1.2, 0.95);
+  add(head, 0, 2.75, 0);
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.16), skin), 0, 2.56, 0.05); // jaw
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.16, 5), skin), 0, 2.48, 0); // neck
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 4, 4), new THREE.MeshBasicMaterial({ color: EYE_COLOR }));
-    eye.position.set(0.07 * side, 2.78, 0.19);
-    group.add(eye);
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: 0x000000 })), 0.07 * side, 2.78, 0.15);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 4), new THREE.MeshBasicMaterial({ color: EYE_COLOR }));
+    add(eye, 0.07 * side, 2.78, 0.19);
     eyes.push(eye);
+  }
+
+  // Wide llanero hat with a drooping brim and a band.
+  const brim = new THREE.CylinderGeometry(0.68, 0.68, 0.03, 16, 1);
+  const brimPos = brim.attributes.position;
+  for (let i = 0; i < brimPos.count; i++) {
+    const r = Math.hypot(brimPos.getX(i), brimPos.getZ(i));
+    brimPos.setY(i, brimPos.getY(i) - Math.max(0, r - 0.35) * 0.25); // droops at the edge
+  }
+  brim.computeVertexNormals();
+  add(new THREE.Mesh(brim, cloth), 0, 2.93, 0);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.28, 10), cloth), 0, 3.07, 0);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.05, 10), sackMaterial), 0, 2.97, 0);
+
+  // The sack with his father's bones, tied across his chest; bones stick out of it.
+  const sackGeometry = new THREE.DodecahedronGeometry(0.45, 1);
+  const sackPos = sackGeometry.attributes.position;
+  for (let i = 0; i < sackPos.count; i++) sackPos.setXYZ(i, sackPos.getX(i) * (0.9 + Math.random() * 0.2), sackPos.getY(i), sackPos.getZ(i));
+  sackGeometry.computeVertexNormals();
+  const sack = add(new THREE.Mesh(sackGeometry, sackMaterial), 0, 1.95, -0.5);
+  sack.scale.set(1, 1.3, 0.8);
+  const strap = add(new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.02, 4, 12), sackMaterial), 0, 2.15, -0.1);
+  strap.rotation.set(Math.PI / 2.4, 0, Math.PI / 4);
+  for (const [x, y, rz] of [
+    [-0.15, 2.55, 0.4],
+    [0.12, 2.5, -0.3],
+    [0.02, 2.6, 0.05],
+  ]) {
+    const b = add(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.4, 4), bone), x, y, -0.55);
+    b.rotation.z = rz;
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.045, 4, 3), bone), x - Math.sin(rz) * 0.2, y + Math.cos(rz) * 0.2, -0.55);
   }
   return group;
 }

@@ -10,6 +10,7 @@ import { usePlayer } from "./player";
 type Screen = "menu" | "playing" | "paused" | "ended";
 
 // Debug info and console cheats (window.__game): only in `npm run dev`, with ?debug in the URL.
+const TOUCH_ONLY = window.matchMedia("(pointer: coarse)").matches;
 const DEBUG = import.meta.env.DEV && new URLSearchParams(window.location.search).has("debug");
 
 function App() {
@@ -85,7 +86,7 @@ function App() {
         </div>
       )}
 
-      {screen === "menu" && (
+      {screen === "menu" && !panel && (
         <div className="overlay">
           <div className="lang">
             {(["es", "en"] as const).map((l) => (
@@ -98,6 +99,7 @@ function App() {
           <p>{t("menu.subtitle")}</p>
           <p className="hint">{t("menu.tagline")}</p>
           <p className="goal">{t("menu.goal")}</p>
+          {TOUCH_ONLY && <p className="mobile-warning">{t("menu.mobile")}</p>}
           <p className="hint">
             {t("menu.headphones")} · {t("menu.codex")}: {codexSize}/{FRAGMENT_COUNT}
           </p>
@@ -170,6 +172,7 @@ const CONTROLS = [
   ["F", "help.flashlight"],
   ["Q", "help.whip"],
   ["V", "help.camera"],
+  ["M", "help.map"],
   ["Esc", "help.pause"],
 ] as const;
 
@@ -212,11 +215,12 @@ function Hud({ status, reading }: { status: GameStatus; reading: boolean }) {
   if (status.scaring) return <div className="scare-flash" />;
   return (
     <>
+      {!reading && !status.hidden && <div className="crosshair" />}
       {status.hidden && <div className={`vignette ${status.counting ? "counting" : ""}`} />}
       <div className="hud-top">
         <span className="clock">{status.clock}</span>
         <span>
-          🔥 {status.firesLit}/3 · 📜 {status.fragments}/{FRAGMENT_COUNT}
+          🔥 {status.firesLit} · 📜 {status.fragments}/{FRAGMENT_COUNT}
         </span>
       </div>
       <div className="hud-inventory">
@@ -226,6 +230,8 @@ function Hud({ status, reading }: { status: GameStatus; reading: boolean }) {
         <span className={inv.chaparro ? "" : "off"}>🪢 {inv.chaparro}</span>
         {inv.bones > 0 && <span>🦴 {inv.bones}</span>}
       </div>
+      {!status.hidden && <div className="objective">{status.objective}</div>}
+      {status.safe && !status.hidden && <div className="safe">{t("hud.safe")}</div>}
       {status.prompt && !reading && <div className="prompt">{status.prompt}</div>}
       {status.message && <div className="message">{status.message}</div>}
       <div className="hud-bottom">

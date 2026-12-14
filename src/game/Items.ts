@@ -6,12 +6,12 @@ export type ItemKind = "matches" | "kerosene" | "aji" | "chaparro" | "battery" |
 
 /** How many of each item spawn per night. */
 const SPAWN_COUNT: Record<ItemKind, number> = {
-  matches: 1,
-  kerosene: 4, // 3 needed for the 3 campfires, 1 spare
-  aji: 2,
-  chaparro: 1,
-  battery: 3,
-  bone: 5,
+  matches: 0, // the player starts with matches
+  kerosene: 7, // 3 light the chapel; the rest are extra shelters
+  aji: 3,
+  chaparro: 2,
+  battery: 5,
+  bone: 8,
   fragment: 7,
 };
 
@@ -55,10 +55,11 @@ export class Items {
   }
 
   /** The closest item within reach, if any. */
-  nearest(p: THREE.Vector3, reach: number): Pickup | null {
+  nearest(p: THREE.Vector3, reach: number, filter: (item: Pickup) => boolean = () => true): Pickup | null {
     let best: Pickup | null = null;
     let bestDistance = reach;
     for (const item of this.pickups) {
+      if (!filter(item)) continue;
       const d = Math.hypot(item.mesh.position.x - p.x, item.mesh.position.z - p.z);
       if (d < bestDistance) {
         best = item;
@@ -89,7 +90,7 @@ export class Items {
       if (farFromOthers && this.world.isFree(x, z, 2)) return candidate;
     }
     // Crowded map: accept any free point.
-    return new THREE.Vector3((Math.random() * 2 - 1) * 80, 0.5, (Math.random() * 2 - 1) * 80);
+    return new THREE.Vector3((Math.random() * 2 - 1) * WORLD_LIMIT * 0.8, 0.5, (Math.random() * 2 - 1) * WORLD_LIMIT * 0.8);
   }
 }
 

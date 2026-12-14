@@ -1,6 +1,10 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
-export const WORLD_SIZE = 200;
+export const WORLD_SIZE = 300;
+/** Lit campfires needed to light the chapel candles. */
+export const FIRES_FOR_CHAPEL = 3;
+export const CAMPFIRE_SAFE_RADIUS = 6;
 export const WORLD_LIMIT = WORLD_SIZE / 2 - 2;
 
 /** Circle on the ground (x, z) — used for colliders and safe zones. */
@@ -22,6 +26,9 @@ export class Campfire {
   readonly group = new THREE.Group();
   private light = new THREE.PointLight(0xff8a3a, 0, 22, 1.6);
   private flame: THREE.Mesh;
+  /** Ring on the ground showing where El Silbón cannot enter. */
+  private ring: THREE.Mesh;
+  private embers: THREE.Mesh;
 
   constructor(readonly position: THREE.Vector3) {
     this.group.position.copy(position);
@@ -47,17 +54,34 @@ export class Campfire {
     this.flame.position.y = 0.6;
     this.flame.visible = false;
     this.light.position.y = 1.2;
-    this.group.add(this.flame, this.light);
+    this.ring = new THREE.Mesh(
+      new THREE.RingGeometry(CAMPFIRE_SAFE_RADIUS - 0.25, CAMPFIRE_SAFE_RADIUS, 48),
+      new THREE.MeshBasicMaterial({ color: 0xb05a20, transparent: true, opacity: 0.22, depthWrite: false }),
+    );
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.position.y = 0.32; // above the bumpy ground
+    this.ring.visible = false;
+    // Cold embers: a faint red glow so unlit campfires can be spotted up close.
+    this.embers = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.22, 0),
+      new THREE.MeshBasicMaterial({ color: 0x7a2a10 }),
+    );
+    this.embers.position.y = 0.12;
+    this.group.add(this.flame, this.light, this.ring, this.embers);
   }
 
   ignite() {
     this.lit = true;
     this.flame.visible = true;
+    this.ring.visible = true;
+    this.embers.visible = false;
   }
 
   extinguish() {
     this.lit = false;
     this.flame.visible = false;
+    this.ring.visible = false;
+    this.embers.visible = true;
     this.light.intensity = 0;
   }
 
@@ -100,39 +124,52 @@ export class House {
 
 export class World {
   readonly campfires: Campfire[] = [];
-  readonly chapelPosition = new THREE.Vector3(0, 0, -72);
+  readonly chapelPosition = new THREE.Vector3(0, 0, -110);
   readonly houses = [
-    new House(new THREE.Vector3(-52, 0, 18), true),
-    new House(new THREE.Vector3(56, 0, 34), false),
-    new House(new THREE.Vector3(42, 0, -28), true),
-    new House(new THREE.Vector3(-38, 0, -46), false),
+    new House(new THREE.Vector3(-70, 0, 26), true),
+    new House(new THREE.Vector3(80, 0, 50), false),
+    new House(new THREE.Vector3(58, 0, -42), true),
+    new House(new THREE.Vector3(-55, 0, -70), false),
+    new House(new THREE.Vector3(-20, 0, 100), true),
+    new House(new THREE.Vector3(110, 0, -105), false),
   ];
   chapelLit = false;
   private circles: Circle[] = [];
   private boxes: Box[] = [];
   private chapelLight = new THREE.PointLight(0xffd27a, 0, 30, 1.5);
+  private chapelWindows = new THREE.MeshBasicMaterial({ color: 0x0a0806 });
   private fireflies!: THREE.Points;
   private fireflyBase: Float32Array = new Float32Array();
 
   constructor(private scene: THREE.Scene) {
     this.buildSkyAndGround();
     this.buildChapel();
-    this.houses.forEach((h, i) => this.buildHouse(h, i * 1.3));
-    for (const p of [new THREE.Vector3(-72, 0, -8), new THREE.Vector3(68, 0, -62), new THREE.Vector3(18, 0, 72)]) {
+    this.houses.forEach((h, i) => this.buildHouse(h, i));
+    const firePositions = [
+      [14, -20], // close to the start, to learn the mechanic
+      [-105, -12],
+      [100, -90],
+      [30, 110],
+      [120, 25],
+      [-110, 105],
+    ];
+    for (const [x, z] of firePositions) {
+      const p = new THREE.Vector3(x, 0, z);
       const fire = new Campfire(p);
       this.campfires.push(fire);
       this.scene.add(fire.group);
       this.circles.push({ x: p.x, z: p.z, r: 0.9 });
     }
-    this.buildPalms(90);
-    this.buildGrass(6000);
-    this.buildFireflies(140);
+    this.buildPalms(220);
+    this.buildGrass(14000);
+    this.buildFireflies(300);
   }
 
   /** Called when the 3 campfires are lit: the chapel candles light up and it becomes a refuge. */
   lightChapel() {
     this.chapelLit = true;
     this.chapelLight.intensity = 30;
+    this.chapelWindows.color.set(0xffc060);
   }
 
   /** Every night starts with all campfires and the chapel unlit. */
@@ -140,6 +177,7 @@ export class World {
     this.campfires.forEach((f) => f.extinguish());
     this.chapelLit = false;
     this.chapelLight.intensity = 0;
+    this.chapelWindows.color.set(0x0a0806);
     this.houses.forEach((h) => {
       h.dogStamina = DOG_BARK_SECONDS;
       h.barking = false;
@@ -173,7 +211,7 @@ export class World {
   safeZones(): Circle[] {
     const zones: Circle[] = this.campfires
       .filter((f) => f.lit)
-      .map((f) => ({ x: f.position.x, z: f.position.z, r: 6 }));
+      .map((f) => ({ x: f.position.x, z: f.position.z, r: CAMPFIRE_SAFE_RADIUS }));
     if (this.chapelLit) zones.push({ x: this.chapelPosition.x, z: this.chapelPosition.z, r: 11 });
     for (const h of this.houses) {
       if (h.barking) zones.push({ x: h.position.x, z: h.position.z, r: 16 });
@@ -292,7 +330,7 @@ export class World {
 
     // Ground with patches of dry and dark grass (vertex colors).
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 80, 80),
+      new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 120, 120),
       new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
     );
     ground.rotation.x = -Math.PI / 2;
@@ -330,6 +368,9 @@ export class World {
       const x = (Math.random() - 0.5) * WORLD_SIZE * 0.96;
       const z = (Math.random() - 0.5) * WORLD_SIZE * 0.96;
       if (!this.isFree(x, z, 1.5)) continue;
+      // Clearings around campfires (so the safe ring is visible) and the chapel.
+      if (this.campfires.some((f) => Math.hypot(f.position.x - x, f.position.z - z) < CAMPFIRE_SAFE_RADIUS + 1)) continue;
+      if (Math.hypot(this.chapelPosition.x - x, this.chapelPosition.z - z) < 12) continue;
       e.set((Math.random() - 0.5) * 0.5, Math.random() * Math.PI, (Math.random() - 0.5) * 0.5);
       const s = 0.6 + Math.random() * 0.9;
       m.compose(new THREE.Vector3(x, 0, z), q.setFromEuler(e), new THREE.Vector3(s, s * (0.7 + Math.random()), s));
@@ -386,64 +427,150 @@ export class World {
     door.position.set(0, 1.5, 7.52);
     this.chapelLight.position.set(0, 2.5, 9);
     chapel.add(body, top, tower, crossV, crossH, door, this.chapelLight);
+    // Arched windows along both sides and in the bell tower (they glow when the candles are lit).
+    for (const side of [-1, 1]) {
+      for (const z of [-3, 0, 3]) {
+        const window = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.6), this.chapelWindows);
+        window.position.set(4.01 * side, 2.8, z);
+        window.rotation.y = (Math.PI / 2) * side;
+        chapel.add(window);
+      }
+    }
+    const bell = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), this.chapelWindows);
+    bell.position.set(0, 7.4, 7.52);
+    chapel.add(bell);
     this.scene.add(chapel);
     this.boxes.push({ minX: p.x - 4, maxX: p.x + 4, minZ: p.z - 5.5, maxZ: p.z + 7.5 });
   }
 
-  private buildHouse(h: House, rotation: number) {
+  /** Bahareque house: earth walls on a wooden frame, gabled palm-thatch roof, porch and a window. */
+  private buildHouse(h: House, variant: number) {
     const p = h.position;
     const house = new THREE.Group();
     house.position.copy(p);
-    const wall = new THREE.MeshLambertMaterial({ color: 0x8a6e4e, flatShading: true });
-    const thatch = new THREE.MeshLambertMaterial({ color: 0x4d4128, flatShading: true });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(5, 2.8, 5), wall);
-    body.position.y = 1.4;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.4, 4), thatch);
-    roof.rotation.y = Math.PI / 4 + rotation;
-    roof.position.y = 4;
-    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2), new THREE.MeshBasicMaterial({ color: 0x050505 }));
-    door.position.set(0, 1, 2.51);
-    house.add(body, roof, door);
+    const wall = new THREE.MeshLambertMaterial({ color: variant % 2 ? 0x8a6e4e : 0x9a8466, flatShading: true });
+    const wood = new THREE.MeshLambertMaterial({ color: 0x3d2a1a, flatShading: true });
+    const thatch = new THREE.MeshLambertMaterial({ color: 0x5a4a2c, flatShading: true, side: THREE.DoubleSide });
+    const dark = new THREE.MeshBasicMaterial({ color: 0x050505 });
+    const add = (mesh: THREE.Mesh, x: number, y: number, z: number) => {
+      mesh.position.set(x, y, z);
+      house.add(mesh);
+      return mesh;
+    };
+
+    add(new THREE.Mesh(new THREE.BoxGeometry(5, 2.6, 5), wall), 0, 1.3, 0);
+    for (const [x, z] of [[-2.5, -2.5], [2.5, -2.5], [-2.5, 2.5], [2.5, 2.5]]) {
+      add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.7, 0.18), wood), x, 1.35, z); // corner posts
+    }
+    // Gabled roof: two sloped thatch panels with overhang, plus the triangular gables.
+    for (const side of [-1, 1]) {
+      const panel = add(new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.15, 7.2), thatch), 1.45 * side, 3.45, 0.9);
+      panel.rotation.z = -0.6 * side;
+    }
+    const gable = new THREE.CylinderGeometry(0, 2.6, 1.5, 3, 1);
+    gable.rotateY(Math.PI / 2);
+    for (const z of [-2.5, 2.5]) {
+      const g = add(new THREE.Mesh(gable, wall), 0, 3.35, z);
+      g.scale.set(1, 1, 0.08);
+    }
+    // Porch: posts holding the roof overhang over the door.
+    for (const x of [-2.2, 2.2]) add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.5, 5), wood), x, 1.25, 4.3);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.15, 0.1), wood), 0, 1.07, 2.5); // door frame
+    add(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2), dark), 0, 1, 2.56);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.7), dark), 2.51, 1.5, 0).rotation.y = Math.PI / 2; // window
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.8, 0.45), wood), 2.55, 1.5, 0.6).rotation.y = 0.5; // open shutter
     this.scene.add(house);
     if (h.hasDog) {
       h.dog = createDog();
-      h.dog.position.set(p.x + 2, 0, p.z + 4);
+      h.dog.position.set(p.x + 3, 0, p.z + 5.5);
       h.dog.rotation.y = 0.4;
       this.scene.add(h.dog);
     }
     this.boxes.push({ minX: p.x - 2.5, maxX: p.x + 2.5, minZ: p.z - 2.5, maxZ: p.z + 2.5 });
   }
 
+  /**
+   * Moriche palms: one detailed palm geometry (curved trunk + drooping fronds) drawn
+   * many times with instancing, so 200+ palms cost only 2 draw calls.
+   */
   private buildPalms(count: number) {
-    const trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x4a3626, flatShading: true });
-    const leafMaterial = new THREE.MeshLambertMaterial({ color: 0x1f4a24, flatShading: true });
+    const { trunk, fronds } = createPalmGeometry();
+    const trunks = new THREE.InstancedMesh(
+      trunk,
+      new THREE.MeshLambertMaterial({ color: 0x4a3626, flatShading: true }),
+      count,
+    );
+    const leaves = new THREE.InstancedMesh(
+      fronds,
+      new THREE.MeshLambertMaterial({ color: 0x24502a, flatShading: true, side: THREE.DoubleSide }),
+      count,
+    );
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
     let placed = 0;
     while (placed < count) {
-      const x = (Math.random() - 0.5) * WORLD_SIZE * 0.92;
-      const z = (Math.random() - 0.5) * WORLD_SIZE * 0.92;
+      const x = (Math.random() - 0.5) * WORLD_SIZE * 0.94;
+      const z = (Math.random() - 0.5) * WORLD_SIZE * 0.94;
       if (Math.hypot(x, z) < 6 || !this.isFree(x, z, 4)) continue;
-
-      const palm = new THREE.Group();
-      const height = 5 + Math.random() * 3;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, height, 6), trunkMaterial);
-      trunk.position.y = height / 2;
-      palm.add(trunk);
-      for (let i = 0; i < 6; i++) {
-        const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.4, 3, 4), leafMaterial);
-        leaf.position.set(1.3, height, 0);
-        leaf.rotation.z = Math.PI / 2.6;
-        const pivot = new THREE.Group();
-        pivot.rotation.y = (i / 6) * Math.PI * 2;
-        pivot.add(leaf);
-        palm.add(pivot);
-      }
-      palm.position.set(x, 0, z);
-      palm.rotation.y = Math.random() * Math.PI * 2;
-      this.scene.add(palm);
+      const s = 0.8 + Math.random() * 0.45;
+      m.compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, Math.random() * Math.PI * 2), new THREE.Vector3(s, s, s));
+      trunks.setMatrixAt(placed, m);
+      leaves.setMatrixAt(placed, m);
       this.circles.push({ x, z, r: 0.3 });
       placed++;
     }
+    this.scene.add(trunks, leaves);
   }
+}
+
+/** A moriche palm ~7 m tall: slightly curved, ringed trunk and 9 drooping fronds. */
+function createPalmGeometry() {
+  const height = 7;
+  const segments = 6;
+  const trunkParts: THREE.BufferGeometry[] = [];
+  let top = new THREE.Vector3();
+  for (let i = 0; i < segments; i++) {
+    const h = height / segments;
+    const lean = (i / segments) ** 2 * 0.9; // the trunk bends as it grows
+    const part = new THREE.CylinderGeometry(0.2 - i * 0.012, 0.24 - i * 0.012, h * 1.02, 7);
+    part.translate(lean, h * i + h / 2, 0);
+    trunkParts.push(part);
+    top = new THREE.Vector3(lean, h * (i + 1), 0);
+  }
+  const crown = new THREE.SphereGeometry(0.35, 6, 4);
+  crown.translate(top.x, top.y, top.z);
+  trunkParts.push(crown);
+
+  const frondParts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 9; i++) {
+    // Each frond: a long, thin leaf bent downward in 3 segments.
+    const angle = (i / 9) * Math.PI * 2 + Math.random() * 0.3;
+    const pieces = [
+      { length: 1.4, droop: -0.25 },
+      { length: 1.3, droop: 0.25 },
+      { length: 1.1, droop: 0.8 },
+    ];
+    let cursor = top.clone();
+    let pitch = -0.35 - Math.random() * 0.2; // start slightly upward
+    for (const [index, piece] of pieces.entries()) {
+      pitch += piece.droop;
+      const width = 0.55 - index * 0.15;
+      const leaf = new THREE.PlaneGeometry(piece.length, width, 1, 1);
+      leaf.translate(piece.length / 2, 0, 0);
+      leaf.rotateX(Math.PI / 2);
+      leaf.rotateZ(-pitch);
+      leaf.rotateY(angle);
+      leaf.translate(cursor.x, cursor.y, cursor.z);
+      frondParts.push(leaf);
+      const dir = new THREE.Vector3(Math.cos(-pitch), Math.sin(-pitch), 0).applyAxisAngle(
+        new THREE.Vector3(0, 1, 0),
+        angle,
+      );
+      cursor = cursor.clone().addScaledVector(dir, piece.length);
+    }
+  }
+  return { trunk: mergeGeometries(trunkParts), fronds: mergeGeometries(frondParts) };
 }
 
 function createDog(): THREE.Group {

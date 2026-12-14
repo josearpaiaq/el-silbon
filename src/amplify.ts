@@ -16,4 +16,11 @@ I18n.putVocabulariesForLanguage("es", {
   "Family Name": "Apellido",
   "Enter your Given Name": "Tu nombre",
   "Enter your Family Name": "Tu apellido",
+  "Sign In": "Iniciar sesión",
+  "Enter your Email": "tu@email.com",
+  "Enter your Password": "Tu contraseña",
+  "Please confirm your Password": "Repite tu contraseña",
+});
+I18n.putVocabulariesForLanguage("en", {
+  "Enter your Email": "you@email.com",
 });

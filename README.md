@@ -22,7 +22,7 @@ Es de noche en los llanos de Venezuela. Tienes que sobrevivir hasta las 6:00 mie
 | ![Tercera persona y perro guardián](docs/screenshots/third-person.png) | ![Tu leyenda escrita por IA](docs/screenshots/legend.png) |
 | ![Jump scare](docs/screenshots/jumpscare.png) | |
 
-**Objetivo:** llegar al amanecer. Para que la noche pase más rápido, enciende las **3 fogatas** con fósforos y kerosene; al hacerlo se encienden también las velas de la capilla.
+**Objetivo:** llegar al amanecer. Empiezas con fósforos: busca kerosene y enciende **fogatas** (hay 6 en el llano). Junto al fuego estás a salvo, y un anillo en el suelo marca la zona segura. Con 3 fogatas encendidas se encienden las velas de la capilla y la noche pasa el doble de rápido. El objetivo actual siempre se ve en pantalla, y un minimapa muestra fogatas, casas y la capilla, pero nunca al Silbón ni los objetos.
 
 **La leyenda real convertida en mecánicas:**
 - 🔊 **El silbido invertido**: el núcleo del juego. Audio espacial 3D con volumen invertido.
@@ -37,7 +37,7 @@ Es de noche en los llanos de Venezuela. Tienes que sobrevivir hasta las 6:00 mie
 **Lo que viene:** el juego está pensado como una antología de leyendas latinoamericanas (La Sayona, La Llorona, La Bola de Fuego…), con una noche por leyenda. Ver [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ### Controles
-`WASD` moverse · `Shift` correr · `C` agacharse · `E` usar / recoger / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `Esc` pausa (muestra controles y objetos)
+Los objetos se recogen solos al pasar sobre ellos, salvo los huesos, que se recogen con `E`. `WASD` moverse · `Shift` correr · `C` agacharse · `E` encender fogatas / recoger huesos / esconderse · `F` linterna · `Q` chaparro · `V` 1ª / 3ª persona · `M` mapa · `Esc` pausa (muestra controles y objetos)
 
 ---
 

@@ -7,7 +7,7 @@ import { PostFx } from "./PostFx";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./Silbon";
 import { COUNTING_SECONDS, SoundFx } from "./SoundFx";
 import { WhistleAudio } from "./WhistleAudio";
-import { type House, type PlaceId, WORLD_LIMIT, World } from "./World";
+import { FIRES_FOR_CHAPEL, type House, type PlaceId, WORLD_LIMIT, WORLD_SIZE, World } from "./World";
 
 const WALK_SPEED = 4; // meters per second
 const RUN_SPEED = 6.5;
@@ -19,7 +19,8 @@ const STAMINA_SECONDS = 5; // full sprint duration
 const STAMINA_REGEN_PER_SECOND = 0.12;
 const NIGHT_SECONDS = 480; // 18:00 → 06:00 in 8 real minutes
 const BATTERY_SECONDS = 90; // full battery duration
-const REACH = 2.4; // pick-up / interaction distance
+const REACH = 2.4; // interaction distance (campfires, house doors)
+const PICKUP_RADIUS = 1.6; // items are picked up automatically when you walk over them
 const CHAPARRO_RANGE = 5;
 const SCARE_SECONDS = 1.4; // jump scare before the end screen
 const HIDE_SAFE_SECONDS = 15; // hiding longer than this triggers the bone counting
@@ -50,6 +51,8 @@ export interface GameStatus {
   hidden: boolean;
   counting: boolean;
   scaring: boolean;
+  objective: string;
+  safe: boolean;
   silbonState: SilbonState;
   silbonDistance: number;
 }
@@ -122,6 +125,8 @@ export class Game {
   private messageTimer = 0;
   private statusTimer = 0;
   // Hiding
+  private minimap = document.createElement("canvas");
+  private showMinimap = true;
   private hiddenIn: House | null = null;
   private hiddenTime = 0;
   private hideCooldown = 0;
@@ -135,6 +140,9 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     container.appendChild(this.renderer.domElement);
     this.postFx = new PostFx(this.renderer, this.scene, this.camera);
+    this.minimap.className = "minimap";
+    this.minimap.width = this.minimap.height = 180;
+    container.appendChild(this.minimap);
 
     this.world = new World(this.scene);
     this.items = new Items(this.scene, this.world);
@@ -196,9 +204,9 @@ export class Game {
     this.exhausted = false;
     this.battery = 1;
     this.setFlashlight(false);
-    this.inventory = emptyInventory();
+    this.inventory = { ...emptyInventory(), matches: 1 }; // you always carry matches
     this.fragmentsThisNight.clear();
-    this.message = null;
+    this.say(t("msg.intro"), 9);
     this.hiddenIn = null;
     this.hiddenTime = 0;
     this.hideCooldown = 0;
@@ -220,6 +228,7 @@ export class Game {
     this.postFx.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.minimap.remove();
   }
 
   private loop = () => {
@@ -246,6 +255,11 @@ export class Game {
     this.updateSky();
 
     const noise = this.hiddenIn ? "still" : this.move(delta);
+    if (!this.hiddenIn) {
+      // Everything is picked up by walking over it, except bones: those are a risky choice (E).
+      const item = this.items.nearest(this.camera.position, PICKUP_RADIUS, (i) => i.kind !== "bone");
+      if (item) this.pickUp(item);
+    }
     this.updateFlashlight(delta);
     this.updateHiding(delta);
     this.updateDogs(delta);
@@ -383,10 +397,8 @@ export class Game {
     if (this.hiddenIn) return { label: t("prompt.leave"), run: () => this.leaveHouse() };
 
     const p = this.camera.position;
-    const item = this.items.nearest(p, REACH);
-    if (item) {
-      return { label: t("prompt.pickUp", { item: t(`item.${item.kind}`) }), run: () => this.pickUp(item) };
-    }
+    const bone = this.items.nearest(p, REACH, (i) => i.kind === "bone");
+    if (bone) return { label: t("prompt.bone"), run: () => this.pickUp(bone) };
 
     const fire = this.world.campfires.find((f) => !f.lit && f.position.distanceTo(p) < REACH + 1);
     if (fire) {
@@ -398,11 +410,13 @@ export class Game {
           this.inventory.kerosene--;
           fire.ignite();
           const lit = this.world.campfires.filter((f) => f.lit).length;
-          if (lit === this.world.campfires.length) {
+          if (lit === FIRES_FOR_CHAPEL) {
             this.world.lightChapel();
-            this.say(t("msg.chapelLit"));
+            this.say(t("msg.chapelLit"), 5);
+          } else if (lit < FIRES_FOR_CHAPEL) {
+            this.say(t("msg.fireLit", { lit, total: FIRES_FOR_CHAPEL }), 5);
           } else {
-            this.say(t("msg.fireLit", { lit, total: this.world.campfires.length }));
+            this.say(t("msg.fireExtra"));
           }
         },
       };
@@ -580,11 +594,74 @@ export class Game {
     this.postFx.render(this.followCamera, time);
   }
 
+  /** What the player should do next (always visible in the HUD). */
+  private objective(): string {
+    if (this.world.chapelLit) return t("obj.dawn");
+    const lit = this.world.campfires.filter((f) => f.lit).length;
+    const next = this.inventory.kerosene > 0 ? t("obj.goToFire") : t("obj.findKerosene");
+    return `${t("obj.fires", { lit })} · ${next}`;
+  }
+
+  private isSafe() {
+    const p = this.camera.position;
+    return !!this.hiddenIn || this.world.safeZones().some((z) => Math.hypot(z.x - p.x, z.z - p.z) < z.r);
+  }
+
+  /** North-up map of the landmarks (not the items, not El Silbón). */
+  private drawMinimap() {
+    const visible = this.showMinimap && this.controls.isLocked && this.alive;
+    this.minimap.style.display = visible ? "block" : "none";
+    if (!visible) return;
+    const ctx = this.minimap.getContext("2d")!;
+    const size = this.minimap.width;
+    const scale = size / WORLD_SIZE;
+    const toMap = (x: number, z: number): [number, number] => [size / 2 + x * scale, size / 2 + z * scale];
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = "rgba(10, 12, 8, 0.7)";
+    ctx.fillRect(0, 0, size, size);
+
+    for (const h of this.world.houses) {
+      const [x, y] = toMap(h.position.x, h.position.z);
+      ctx.fillStyle = h.barking ? "#e8e2d0" : "#8a6e4e";
+      ctx.fillRect(x - 3, y - 3, 6, 6);
+    }
+    const [cx, cy] = toMap(this.world.chapelPosition.x, this.world.chapelPosition.z);
+    ctx.fillStyle = this.world.chapelLit ? "#ffd27a" : "#9a9384";
+    ctx.fillRect(cx - 1, cy - 6, 2, 12);
+    ctx.fillRect(cx - 4, cy - 3, 8, 2);
+    for (const f of this.world.campfires) {
+      const [x, y] = toMap(f.position.x, f.position.z);
+      ctx.beginPath();
+      ctx.arc(x, y, f.lit ? 4 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = f.lit ? "#ff8a3a" : "rgba(255, 138, 58, 0)";
+      ctx.strokeStyle = "#ff8a3a";
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Player: arrow pointing where you look.
+    const forward = new THREE.Vector3();
+    this.camera.getWorldDirection(forward);
+    const angle = Math.atan2(forward.z, forward.x);
+    const [px, py] = toMap(this.camera.position.x, this.camera.position.z);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(6, 0);
+    ctx.lineTo(-4, 4);
+    ctx.lineTo(-4, -4);
+    ctx.closePath();
+    ctx.fillStyle = "#5ac8e0";
+    ctx.fill();
+    ctx.restore();
+  }
+
   /** Throttled HUD updates (React does not need 60 updates per second). */
   private reportStatus(delta: number) {
     this.statusTimer += delta;
     if (this.statusTimer < 0.1) return;
     this.statusTimer = 0;
+    this.drawMinimap();
     this.callbacks.onStatus({
       clock: this.clockString(),
       stamina: this.stamina,
@@ -598,6 +675,8 @@ export class Game {
       hidden: !!this.hiddenIn,
       counting: this.countingLeft > 0,
       scaring: !!this.scare,
+      objective: this.objective(),
+      safe: this.isSafe(),
       silbonState: this.silbon.state,
       silbonDistance: this.silbon.distanceTo(this.camera.position),
     });
@@ -626,6 +705,7 @@ export class Game {
       else this.say(t("msg.noBatteryShort"));
     }
     if (e.code === "KeyQ") this.useChaparro();
+    if (e.code === "KeyM") this.showMinimap = !this.showMinimap;
     if (e.code === "KeyV") {
       this.thirdPerson = !this.thirdPerson;
       this.say(t(this.thirdPerson ? "msg.camera3rd" : "msg.camera1st"));
@@ -635,24 +715,32 @@ export class Game {
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
 }
 
-/** Low-poly llanero: poncho-like body, head and a wide hat. Only visible in third person. */
+/** Llanero in liqui-liqui and sombrero. Only visible in third person. */
 function createPlayerBody(): THREE.Group {
   const g = new THREE.Group();
-  const shirt = new THREE.MeshLambertMaterial({ color: 0x8a7a5a, flatShading: true });
-  const pants = new THREE.MeshLambertMaterial({ color: 0x2e3440, flatShading: true });
+  const shirt = new THREE.MeshLambertMaterial({ color: 0xcfc4a8, flatShading: true });
+  const pants = new THREE.MeshLambertMaterial({ color: 0x3a3428, flatShading: true });
   const skin = new THREE.MeshLambertMaterial({ color: 0x9a6b4a, flatShading: true });
-  const hat = new THREE.MeshLambertMaterial({ color: 0x5a4632, flatShading: true });
-
-  const legs = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.85, 0.25), pants);
-  legs.position.y = 0.43;
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.7, 6), shirt);
-  torso.position.y = 1.2;
-  const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), skin);
-  head.position.y = 1.72;
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.03, 8), hat);
-  brim.position.y = 1.84;
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.16, 8), hat);
-  crown.position.y = 1.93;
-  g.add(legs, torso, head, brim, crown);
+  const leather = new THREE.MeshLambertMaterial({ color: 0x3d2a1a, flatShading: true });
+  const hat = new THREE.MeshLambertMaterial({ color: 0x6a5238, flatShading: true });
+  const add = (mesh: THREE.Mesh, x: number, y: number, z = 0) => {
+    mesh.position.set(x, y, z);
+    g.add(mesh);
+    return mesh;
+  };
+  for (const side of [-1, 1]) {
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.8, 6), pants), 0.11 * side, 0.5);
+    add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.26), leather), 0.11 * side, 0.06, 0.04); // alpargatas
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.6, 6), shirt), 0.3 * side, 1.22).rotation.z = 0.12 * side;
+    add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 5, 4), skin), 0.34 * side, 0.9);
+  }
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.7, 8), shirt), 0, 1.22);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.06, 8), leather), 0, 0.9); // belt
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 6), skin), 0, 1.6);
+  const head = add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 1), skin), 0, 1.74);
+  head.scale.set(0.95, 1.1, 1);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.025, 14), hat), 0, 1.86);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.16, 10), hat), 0, 1.95);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.162, 0.162, 0.04, 10), leather), 0, 1.89);
   return g;
 }
