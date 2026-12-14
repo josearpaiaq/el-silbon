@@ -10,32 +10,44 @@ import { generateLegend } from "../functions/generate-legend/resource";
  */
 const schema = a.schema({
   // One played night (ranking).
+  // "board" is always "global": a fixed partition key so the index below can return
+  // the top scores already sorted (a DynamoDB Query instead of scanning the whole table).
   Run: a
     .model({
-      alias: a.string().required(),
+      board: a.string().required(),
+      alias: a.string().required(), // public name: first name + last-name initial
       score: a.integer().required(),
       survivedSeconds: a.integer().required(),
       won: a.boolean().required(),
+      fragments: a.integer(),
       lang: a.string(),
     })
+    .secondaryIndexes((index) => [index("board").sortKeys(["score"]).queryField("runsByScore")])
     .authorization((allow) => [
       allow.guest().to(["read"]),
       allow.authenticated().to(["read"]),
+      allow.authenticated("identityPool").to(["read"]), // signed in, but calling with IAM
       allow.owner(),
     ]),
 
-  // A personal legend written by Bedrock ("Book of the Dead").
+  // A personal legend written by Bedrock ("Book of the Dead"), newest first.
   Legend: a
     .model({
+      board: a.string().required(),
+      createdAt: a.datetime().required(),
       alias: a.string().required(),
       text: a.string().required(),
       ending: a.string(), // id of the pre-recorded narration, e.g. "open-plain"
-      lang: a.string(),
+      won: a.boolean(),
+      clock: a.string(),
       place: a.string(),
+      lang: a.string(),
     })
+    .secondaryIndexes((index) => [index("board").sortKeys(["createdAt"]).queryField("legendsByDate")])
     .authorization((allow) => [
       allow.guest().to(["read"]),
       allow.authenticated().to(["read"]),
+      allow.authenticated("identityPool").to(["read"]), // signed in, but calling with IAM
       allow.owner(),
     ]),
 
@@ -57,7 +69,7 @@ const schema = a.schema({
     })
     .returns(a.string())
     .handler(a.handler.function(generateLegend))
-    .authorization((allow) => [allow.guest(), allow.authenticated()]),
+    .authorization((allow) => [allow.guest(), allow.authenticated(), allow.authenticated("identityPool")]),
 });
 
 export type Schema = ClientSchema<typeof schema>;
