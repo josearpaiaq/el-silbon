@@ -86,6 +86,11 @@ export class WhistleAudio {
     }
   }
 
+  /** Breaks the pause between phrases: he whistles right now (after the final night's silence). */
+  whistleNow() {
+    if (this.ctx) this.nextPhraseAt = this.ctx.currentTime;
+  }
+
   private playPhrase(at: number) {
     const ctx = this.ctx!;
     const osc = new OscillatorNode(ctx, { type: "sine", frequency: NOTES[0] });

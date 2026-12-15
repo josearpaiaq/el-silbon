@@ -11,6 +11,12 @@ import { CAMPFIRE_SAFE_RADIUS, Campfire } from "./Campfire";
 import { DOG_ALERT_DISTANCE, DOG_BARK_SECONDS, House, createDog } from "./House";
 
 export const WORLD_SIZE = 300;
+const MOON_COLOR = 0xbdb9a8;
+const MOON_LIGHT = 0x9fb4ff;
+const SKY_LIGHT = 0x5a6c9c;
+const BLOOD_MOON_COLOR = 0xd8452c;
+const BLOOD_MOON_LIGHT = 0xff7a60;
+const BLOOD_SKY_LIGHT = 0x7a4a58;
 /** Lit campfires needed to light the chapel candles. */
 export const FIRES_FOR_CHAPEL = 3;
 export const WORLD_LIMIT = WORLD_SIZE / 2 - 2;
@@ -69,6 +75,9 @@ export class World {
   private circles: Circle[] = [];
   private boxes: Box[] = [];
   private chapelLight = new THREE.PointLight(0xffd27a, 0, 30, 1.5);
+  private skyLight!: THREE.HemisphereLight;
+  private moonLight!: THREE.DirectionalLight;
+  private moonDisc!: THREE.Mesh;
   private chapelWindows = new THREE.MeshBasicMaterial({ color: 0x0a0806 });
   private fireflies!: THREE.Points;
   private fireflyBase: Float32Array = new Float32Array();
@@ -111,6 +120,15 @@ export class World {
   }
 
   /** Every night starts with all campfires and the chapel unlit. */
+  /** The final night: a big red moon, a reddish glow over the llano and no fireflies. */
+  setBloodMoon(on: boolean) {
+    (this.moonDisc.material as THREE.MeshBasicMaterial).color.set(on ? BLOOD_MOON_COLOR : MOON_COLOR);
+    this.moonDisc.scale.setScalar(on ? 1.35 : 1);
+    this.moonLight.color.set(on ? BLOOD_MOON_LIGHT : MOON_LIGHT);
+    this.skyLight.color.set(on ? BLOOD_SKY_LIGHT : SKY_LIGHT);
+    this.fireflies.visible = !on;
+  }
+
   resetNight() {
     this.campfires.forEach((f) => f.extinguish());
     this.chapelLit = false;
@@ -237,10 +255,10 @@ export class World {
     const night = new THREE.Color(0x121a30);
     this.scene.background = night;
     this.scene.fog = new THREE.FogExp2(night, 0.035);
-    this.scene.add(new THREE.HemisphereLight(0x5a6c9c, 0x141414, 1.5));
-    const moon = new THREE.DirectionalLight(0x9fb4ff, 1.3);
-    moon.position.set(-30, 60, -20);
-    this.scene.add(moon);
+    this.skyLight = new THREE.HemisphereLight(SKY_LIGHT, 0x141414, 1.5);
+    this.moonLight = new THREE.DirectionalLight(MOON_LIGHT, 1.3);
+    this.moonLight.position.set(-30, 60, -20);
+    this.scene.add(this.skyLight, this.moonLight);
 
     // Sky: stars and a low moon (not affected by fog, they are "infinitely" far).
     const starPositions: number[] = [];
@@ -261,13 +279,13 @@ export class World {
         new THREE.PointsMaterial({ color: 0xcfd8ff, size: 1.4, sizeAttenuation: false, fog: false }),
       ),
     );
-    const moonDisc = new THREE.Mesh(
+    this.moonDisc = new THREE.Mesh(
       new THREE.CircleGeometry(7, 24),
-      new THREE.MeshBasicMaterial({ color: 0xbdb9a8, fog: false }),
+      new THREE.MeshBasicMaterial({ color: MOON_COLOR, fog: false }),
     );
-    moonDisc.position.set(-150, 140, -230);
-    moonDisc.lookAt(0, 0, 0);
-    this.scene.add(moonDisc);
+    this.moonDisc.position.set(-150, 140, -230);
+    this.moonDisc.lookAt(0, 0, 0);
+    this.scene.add(this.moonDisc);
 
     // Ground: patches of green, dry and dark grass, a dirt road, and flat beds for the esteros.
     const ground = new THREE.Mesh(

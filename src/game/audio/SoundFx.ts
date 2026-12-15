@@ -8,6 +8,8 @@ export class SoundFx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private volume = 1;
+  /** The final night's silence: the crickets stop. */
+  private hushed = false;
   private ambience = new Audio("/audio/ambience-llano.mp3");
   private counting: HTMLAudioElement | null = null;
   /** Recorded barks (public/audio/sfx/bark-N.mp3), if present. Otherwise barks are synthesized. */
@@ -21,7 +23,7 @@ export class SoundFx {
   /** Master volume from the settings, 0..1. */
   setVolume(volume: number) {
     this.volume = volume;
-    this.ambience.volume = AMBIENCE_VOLUME * volume;
+    this.ambience.volume = this.hushed ? 0 : AMBIENCE_VOLUME * volume;
     if (this.counting) this.counting.volume = volume;
     if (this.master) this.master.gain.value = volume;
   }
@@ -37,6 +39,12 @@ export class SoundFx {
     void this.ctx.resume();
     void this.ambience.play().catch(() => {});
     void this.counting?.play().catch(() => {});
+  }
+
+  /** Silences the llano (the crickets stop) or brings it back. */
+  setHush(on: boolean) {
+    this.hushed = on;
+    this.ambience.volume = on ? 0 : AMBIENCE_VOLUME * this.volume;
   }
 
   pause() {

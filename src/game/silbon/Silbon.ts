@@ -19,6 +19,8 @@ const FAR_DISTANCE = 70; // too far away: he glides back toward the player (neve
 const FAR_SPEED = 9; // faster than running, so he always comes back
 const WANDER_AROUND_PLAYER = 40; // wanders near where he last sensed the player
 export const CATCH_DISTANCE = 1.4;
+const RETREAT_SECONDS = 2.2; // backing away after ají / chaparro
+const ESCAPE_SPEED = 10; // drifting out of a safe zone that appeared around him (faster than any chase)
 
 export type PlayerNoise = "crouch" | "walk" | "run" | "still";
 
@@ -43,6 +45,8 @@ export class Silbon {
   private lastKnownPlayer = new THREE.Vector3();
   private lastPlayer = new THREE.Vector3();
   private dormantTime = 0;
+  /** Backing away after being repelled: eases from `from` to `to` while still facing you. */
+  private retreat: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
 
   constructor(private worldLimit: number) {
     this.mesh.add(createSilbonMesh(this.eyes), this.mouth);
@@ -53,6 +57,8 @@ export class Silbon {
     this.lastPlayer.copy(player);
     this.placeAround(player, 55);
     this.freeze(dormantSeconds);
+    this.retreat = null;
+    this.mesh.rotation.x = 0;
     this.mouth.visible = false;
     for (const eye of this.eyes) {
       eye.scale.setScalar(1);
@@ -67,13 +73,20 @@ export class Silbon {
     this.dormantTime = seconds;
   }
 
-  /** Pushes him away from a point (chaparro / ají). */
+  /** Repels him from a point (chaparro / ají): he recoils and backs away over a couple of seconds. */
   knockBack(from: THREE.Vector3, distance: number) {
     const away = new THREE.Vector3(this.mesh.position.x - from.x, 0, this.mesh.position.z - from.z);
     if (away.lengthSq() < 0.001) away.set(1, 0, 0);
-    away.normalize().multiplyScalar(distance);
-    this.mesh.position.add(away);
-    this.clampToWorld();
+    const to = this.mesh.position.clone().setY(0).addScaledVector(away.normalize(), distance);
+    const limit = this.worldLimit - 3;
+    to.x = THREE.MathUtils.clamp(to.x, -limit, limit);
+    to.z = THREE.MathUtils.clamp(to.z, -limit, limit);
+    this.retreat = { from: this.mesh.position.clone().setY(0), to, t: 0 };
+  }
+
+  /** True while he is backing away after being repelled (he can't catch you meanwhile). */
+  get retreating() {
+    return this.retreat !== null;
   }
 
   /** Jump scare: his face right in front of the camera, eyes burning. */
@@ -82,6 +95,8 @@ export class Silbon {
     camera.getWorldDirection(forward);
     forward.y = 0;
     forward.normalize();
+    this.retreat = null;
+    this.mesh.rotation.x = 0;
     this.mesh.position.copy(camera.position).addScaledVector(forward, 0.75);
     this.mesh.position.y = camera.position.y - 2.8; // his eyes just above your eye level
     this.mesh.rotation.y = Math.atan2(-forward.x, -forward.z);
@@ -105,6 +120,7 @@ export class Silbon {
   }
 
   update(delta: number, player: THREE.Vector3, ctx: SilbonContext) {
+    if (this.retreat) this.updateRetreat(delta, player);
     if (this.state === "dormant") {
       this.dormantTime -= delta;
       if (this.dormantTime <= 0) this.state = "wander";
@@ -152,7 +168,7 @@ export class Silbon {
     // Far away he glides back quickly, but always walking: he never pops up out of nowhere.
     const speed = distance > FAR_DISTANCE && !playerSafe ? FAR_SPEED : SPEED[this.state];
     this.mesh.position.addScaledVector(toGoal, speed * ctx.speedMultiplier * delta);
-    this.keepOutOf(ctx.safeZones);
+    this.keepOutOf(ctx.safeZones, delta);
     this.mesh.rotation.y = Math.atan2(toGoal.x, toGoal.z);
     // Subtle floating sway, more agitated while chasing.
     const sway = this.state === "chase" ? 0.12 : 0.05;
@@ -163,15 +179,31 @@ export class Silbon {
     return Math.hypot(point.x - this.mesh.position.x, point.z - this.mesh.position.z);
   }
 
-  private keepOutOf(zones: Circle[]) {
+  /** Fast recoil that slows into a drift, facing you and leaning back as if burned. */
+  private updateRetreat(delta: number, player: THREE.Vector3) {
+    const r = this.retreat!;
+    r.t = Math.min(1, r.t + delta / RETREAT_SECONDS);
+    const eased = 1 - (1 - r.t) ** 3;
+    this.mesh.position.lerpVectors(r.from, r.to, eased);
+    this.mesh.rotation.y = Math.atan2(player.x - this.mesh.position.x, player.z - this.mesh.position.z);
+    this.mesh.rotation.x = -0.3 * Math.sin(Math.PI * r.t);
+    if (r.t >= 1) {
+      this.retreat = null;
+      this.mesh.rotation.x = 0;
+    }
+  }
+
+  /** He can't stand inside fire or barking: if a zone appears around him, he drifts out of it. */
+  private keepOutOf(zones: Circle[], delta: number) {
     for (const z of zones) {
       const dx = this.mesh.position.x - z.x;
       const dz = this.mesh.position.z - z.z;
       const d = Math.hypot(dx, dz);
       if (d < z.r) {
-        const k = d > 0.001 ? z.r / d : 1;
-        this.mesh.position.x = z.x + dx * k;
-        this.mesh.position.z = z.z + dz * k;
+        const push = Math.min(z.r - d, ESCAPE_SPEED * delta);
+        const [ux, uz] = d > 0.001 ? [dx / d, dz / d] : [1, 0];
+        this.mesh.position.x += ux * push;
+        this.mesh.position.z += uz * push;
         if (this.state === "wander") this.pickWanderTarget();
       }
     }
@@ -217,7 +249,7 @@ function createMouth(): THREE.Mesh {
   return mouth;
 }
 
-function createSilbonMesh(eyes: THREE.Mesh[]): THREE.Group {
+export function createSilbonMesh(eyes: THREE.Mesh[]): THREE.Group {
   const group = new THREE.Group();
   const cloth = new THREE.MeshLambertMaterial({ color: 0x0d0d0f, flatShading: true, side: THREE.DoubleSide });
   const rag = new THREE.MeshLambertMaterial({ color: 0x1c1814, flatShading: true, side: THREE.DoubleSide });

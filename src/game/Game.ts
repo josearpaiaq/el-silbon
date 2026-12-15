@@ -6,6 +6,7 @@ import { type ItemKind, Items, type Pickup } from "./world/Items";
 import { PostFx } from "./render/PostFx";
 import { CATCH_DISTANCE, type PlayerNoise, Silbon, type SilbonState } from "./silbon/Silbon";
 import { SoundFx } from "./audio/SoundFx";
+import { Apparition } from "./silbon/Apparition";
 import { createFlashlightModel, createPlayerBody } from "./player/models";
 import { WhistleAudio } from "./audio/WhistleAudio";
 import { onSettings } from "../core/settings";
@@ -43,6 +44,10 @@ const CODEX_KEY = "silbon.codex";
 
 const NIGHT_COLOR = new THREE.Color(0x121a30);
 const DAWN_COLOR = new THREE.Color(0x6a5a7a);
+const BLOOD_NIGHT_COLOR = new THREE.Color(0x24131c); // final night: the blood moon tints the sky
+const SILENCE_SECONDS = 6; // final night: the llano goes quiet while he closes in...
+const SILENCE_COOLDOWN = 40; // ...not more often than this
+const SILENCE_RANGE: [number, number] = [18, 35]; // he is stalking you from this close
 
 export interface Inventory {
   matches: number;
@@ -132,6 +137,9 @@ export class Game {
   private world: World;
   private items: Items;
   private silbon = new Silbon(WORLD_LIMIT);
+  private apparition = new Apparition();
+  private silenceLeft = 0;
+  private silenceCooldown = 0;
   private whistle = new WhistleAudio();
   private sound = new SoundFx();
   private unsubscribeSettings: () => void;
@@ -188,7 +196,7 @@ export class Game {
 
     this.world = new World(this.scene);
     this.items = new Items(this.scene, this.world);
-    this.scene.add(this.silbon.mesh, this.body, this.candle);
+    this.scene.add(this.silbon.mesh, this.apparition.mesh, this.body, this.candle);
     this.body.visible = false;
 
     // Flashlight attached to the head camera.
@@ -280,6 +288,12 @@ export class Game {
     this.countingLeft = 0;
     this.sound.stopCounting();
     this.world.resetNight();
+    this.world.setBloodMoon(nightConfig(this.night).dread);
+    this.updateSky();
+    this.apparition.reset();
+    this.silenceLeft = 0;
+    this.silenceCooldown = SILENCE_COOLDOWN / 2;
+    this.sound.setHush(false);
     this.items.respawn(this.camera.position, nightConfig(this.night).spawn);
     this.silbon.reset(this.camera.position, nightConfig(this.night).dormantSeconds);
   }
@@ -309,7 +323,11 @@ export class Game {
     if (this.scare) this.updateScare(delta);
     this.world.update(time);
     this.items.update(time);
-    this.whistle.update(this.camera, this.silbon.mesh.position, playing && this.silbon.state !== "dormant");
+    this.whistle.update(
+      this.camera,
+      this.silbon.mesh.position,
+      playing && this.silbon.state !== "dormant" && this.silenceLeft <= 0,
+    );
     this.reportStatus(delta);
     // Hold Space to look back over your shoulder (smooth 180° turn).
     const wantsLookBack = this.keys.has("Space") && this.alive && !this.scare;
@@ -344,8 +362,11 @@ export class Game {
       safeZones,
     });
 
+    // Inside a safe zone he can't touch you; while he backs away (ají, chaparro) he can't either.
+    const playerSafe = safeZones.some((z) => Math.hypot(this.camera.position.x - z.x, this.camera.position.z - z.z) < z.r);
+    this.updateDread(delta, playerSafe);
     if (this.nightProgress >= 1) this.end(true);
-    else if (!this.hiddenIn && this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
+    else if (!this.hiddenIn && !playerSafe && !this.silbon.retreating && this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
 
     if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
     if (this.reading && (this.reading.timeLeft -= delta) <= 0) this.reading = null;
@@ -426,10 +447,37 @@ export class Game {
     this.flashlightInHand.visible = on;
   }
 
+  /**
+   * The final night only: harmless apparitions at the edge of your sight, and the silence:
+   * when he stalks you from close by, the whistle and the crickets stop... until he whistles again.
+   */
+  private updateDread(delta: number, playerSafe: boolean) {
+    if (!nightConfig(this.night).dread) return;
+    const distance = this.silbon.distanceTo(this.camera.position);
+    const calm = !this.hiddenIn && this.reading === null && this.silbon.state !== "chase" && distance > 30;
+    this.apparition.update(delta, this.camera, calm && this.nightProgress < 0.85);
+
+    if (this.silenceLeft > 0) {
+      if ((this.silenceLeft -= delta) > 0) return;
+      this.sound.setHush(false);
+      this.whistle.whistleNow();
+      this.silenceCooldown = SILENCE_COOLDOWN;
+      return;
+    }
+    if ((this.silenceCooldown -= delta) > 0) return;
+    const [near, far] = SILENCE_RANGE;
+    if (this.silbon.state === "stalk" && distance > near && distance < far && !this.hiddenIn && !playerSafe) {
+      this.silenceLeft = SILENCE_SECONDS;
+      this.sound.setHush(true);
+      this.silbon.attract(this.camera.position);
+    }
+  }
+
   private updateSky() {
     // The last 15% of the night slowly turns into dawn.
     const dawn = THREE.MathUtils.clamp((this.nightProgress - 0.85) / 0.15, 0, 1);
-    const color = NIGHT_COLOR.clone().lerp(DAWN_COLOR, dawn);
+    const night = nightConfig(this.night).dread ? BLOOD_NIGHT_COLOR : NIGHT_COLOR;
+    const color = night.clone().lerp(DAWN_COLOR, dawn);
     this.scene.background = color;
     (this.scene.fog as THREE.FogExp2).color.copy(color);
   }
