@@ -345,11 +345,11 @@ export class World {
   }
 
   private buildSkyAndGround() {
-    const night = new THREE.Color(0x0a0d1a);
+    const night = new THREE.Color(0x121a30);
     this.scene.background = night;
-    this.scene.fog = new THREE.FogExp2(night, 0.045);
-    this.scene.add(new THREE.HemisphereLight(0x3a4a7a, 0x0b0b0b, 0.9));
-    const moon = new THREE.DirectionalLight(0x9fb4ff, 0.8);
+    this.scene.fog = new THREE.FogExp2(night, 0.035);
+    this.scene.add(new THREE.HemisphereLight(0x5a6c9c, 0x141414, 1.5));
+    const moon = new THREE.DirectionalLight(0x9fb4ff, 1.3);
     moon.position.set(-30, 60, -20);
     this.scene.add(moon);
 
