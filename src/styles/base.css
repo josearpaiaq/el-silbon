@@ -1,0 +1,104 @@
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  color: #e8e2d0;
+  font-family: Georgia, "Times New Roman", serif;
+  overflow: hidden;
+}
+
+.game {
+  position: fixed;
+  inset: 0;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  overflow-y: auto;
+  padding: 24px 0;
+  background: rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  text-align: center;
+}
+
+.overlay h1 {
+  font-size: clamp(2.5rem, 8vw, 5rem);
+  margin: 0;
+  letter-spacing: 0.1em;
+}
+
+.overlay .hint {
+  opacity: 0.6;
+  font-size: 0.9rem;
+}
+
+.overlay.dead {
+  background: rgba(40, 0, 0, 0.75);
+  cursor: default;
+}
+
+/* :where() keeps this at low priority so it never overrides the Amplify sign-in form. */
+:where(.overlay) button:not([class*="amplify"]) {
+  margin-top: 1rem;
+  padding: 0.7em 1.6em;
+  font: inherit;
+  color: #e8e2d0;
+  background: transparent;
+  border: 1px solid #e8e2d0;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+:where(.overlay) button:not([class*="amplify"]):not(.link):hover {
+  background: rgba(232, 226, 208, 0.12);
+}
+
+.overlay button:focus-visible {
+  outline: 2px solid #e8e2d0;
+  outline-offset: 2px;
+}
+
+.overlay .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 1rem;
+}
+
+.overlay .actions button {
+  margin-top: 0;
+}
+
+.overlay button.primary,
+.overlay button.primary:hover {
+  background: #e8e2d0;
+  color: #120c08;
+}
+
+.overlay button.primary:hover {
+  background: #fff;
+}
+
+button.link {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.overlay .account {
+  margin-top: 1.5rem;
+}

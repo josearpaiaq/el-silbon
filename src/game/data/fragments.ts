@@ -1,4 +1,4 @@
-import { getLang } from "../../i18n";
+import { getLang } from "../../core/i18n";
 
 /** The legend of El Silbón in 7 collectible fragments, one per whistle note. See docs/LEYENDA.md. */
 export interface Fragment {

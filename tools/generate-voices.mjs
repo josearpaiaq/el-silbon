@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Pre-generates every voice and sound effect with ElevenLabs (one-time cost, no runtime calls;
 // the MP3 files are served with the game):
-//   story    → public/audio/voice/<key>.<lang>.mp3     intro and night title cards ("intro.N" / "night.*" in src/i18n.ts)
+//   story    → public/audio/voice/<key>.<lang>.mp3     intro and night title cards ("intro.N" / "night.*" in src/core/i18n.ts)
 //   endings  → public/audio/endings/<id>.<lang>.mp3    end-of-night narrations + the bone counting (tools/endings/*.txt),
 //                                                      over the llano ambience
 //   barks    → public/audio/sfx/bark-<n>.mp3           dog barks (sound effects model)
@@ -60,9 +60,9 @@ function speak(lang, text, settings, context = {}) {
   });
 }
 
-/** Reads the voiced lines ("intro.N", "night.*") of one language from src/i18n.ts. */
+/** Reads the voiced lines ("intro.N", "night.*") of one language from src/core/i18n.ts. */
 function storyLines(lang) {
-  const src = readFileSync("src/i18n.ts", "utf8");
+  const src = readFileSync("src/core/i18n.ts", "utf8");
   const start = src.indexOf(lang === "es" ? "const es = {" : "const en: Record");
   const end = src.indexOf("\n};", start);
   const block = src.slice(start, end);

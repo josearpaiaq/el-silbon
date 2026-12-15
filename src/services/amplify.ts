@@ -3,8 +3,8 @@
 import { Amplify } from "aws-amplify";
 import { I18n } from "aws-amplify/utils";
 import { translations } from "@aws-amplify/ui-react";
-import outputs from "../amplify_outputs.json";
-import { getLang } from "./i18n";
+import outputs from "../../amplify_outputs.json";
+import { getLang } from "../core/i18n";
 
 Amplify.configure(outputs);
 

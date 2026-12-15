@@ -1,4 +1,4 @@
-import type { ItemKind } from "./Items";
+import type { ItemKind } from "../world/Items";
 
 /** One night of the campaign: each one is longer and El Silbón is sharper. */
 export interface NightConfig {

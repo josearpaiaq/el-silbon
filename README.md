@@ -88,8 +88,10 @@ npm run dev                       # http://localhost:5173  (con ?debug: estado d
 | Ruta | Contenido |
 |---|---|
 | `amplify/` | Backend como código: auth, data (modelos + índices) y la función `generate-legend` |
-| `src/game/` | El juego en Three.js: mundo, Silbón (IA), audio, objetos, casas y perros |
-| `src/*.tsx` | Interfaz React: menú, HUD, pantallas finales, ranking, libro y cuentas |
+| `src/game/` | El juego en Three.js, sin React: `Game.ts` orquesta y cada parte vive en su carpeta: `world/` (llano, fogatas, casas, objetos), `silbon/` (IA y modelo), `player/`, `audio/`, `render/` y `data/` (noches, finales, fragmentos) |
+| `src/ui/` | Interfaz React: `screens/` (título, intro, pausa, final), `hud/` y `panels/` (ranking, libro, leyenda, ajustes, cuenta) |
+| `src/services/` | Todo lo que habla con AWS: configuración de Amplify, sesión, ranking/libro y la leyenda de Bedrock |
+| `src/core/` · `src/styles/` | Idiomas (ES/EN), ajustes guardados y estilos separados por área |
 | `tools/` | Script que pre-genera voces y efectos con ElevenLabs + ffmpeg (`generate-voices.mjs`) y los guiones de los finales |
 | `docs/` | [Diseño](docs/DISENO.md) · [Leyenda](docs/LEYENDA.md) · [Operaciones en AWS](docs/OPERACIONES.md) · [Costos](docs/COSTOS.md) · [Guion del demo](docs/DEMO.md) · [Roadmap](docs/ROADMAP.md) |
 

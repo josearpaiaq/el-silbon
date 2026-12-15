@@ -25,7 +25,8 @@ npm run dev                          # en otra terminal → http://localhost:517
 |---|---|
 | `amplify/` | Backend como código (auth, data; luego la función `generateLegend`) |
 | `src/game/` | El juego en Three.js (TypeScript puro, sin React) |
-| `src/App.tsx` | Interfaz en React sobre el canvas (menús, HUD) |
+| `src/ui/` | Interfaz en React sobre el canvas: pantallas, HUD y paneles (`App.tsx` solo cambia de pantalla) |
+| `src/services/` | Acceso a AWS: Amplify, sesión, ranking, libro y leyenda |
 
 ---
 

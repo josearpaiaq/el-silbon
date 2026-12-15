@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Circle } from "./World";
+import type { Circle } from "../world/World";
 
 export type SilbonState = "dormant" | "wander" | "stalk" | "chase";
 

@@ -1,0 +1,11 @@
+/* Global styles, split by area. Order matters: later files win on equal specificity. */
+@import "./base.css";
+@import "./panels.css";
+@import "./auth.css";
+@import "./end-screen.css";
+@import "./hud.css";
+@import "./help.css";
+@import "./legend.css";
+@import "./title-screen.css";
+@import "./intro.css";
+@import "./settings.css";
