@@ -37,26 +37,37 @@ export function TitleScreen({
       <p className="hint">{t("menu.tagline")}</p>
       {TOUCH_ONLY && <p className="mobile-warning">{t("menu.mobile")}</p>}
       <nav className="title-menu">
-        {inProgress && (
-          <button className="primary" onClick={onResume}>
-            {t("title.continue")}
-          </button>
+        {!TOUCH_ONLY && (
+          <>
+            {inProgress && (
+              <button className="primary" onClick={onResume}>
+                {t("title.continue")}
+              </button>
+            )}
+            {!inProgress && savedNight > 1 && (
+              <button className="primary" onClick={onContinueNight}>
+                {t("title.continueNight", { n: savedNight })}
+              </button>
+            )}
+            <button
+              className={inProgress || savedNight > 1 ? "" : "primary"}
+              onClick={onNewGame}
+            >
+              {t("title.newGame")}
+            </button>
+          </>
         )}
-        {!inProgress && savedNight > 1 && (
-          <button className="primary" onClick={onContinueNight}>
-            {t("title.continueNight", { n: savedNight })}
-          </button>
-        )}
-        <button className={inProgress || savedNight > 1 ? "" : "primary"} onClick={onNewGame}>
-          {t("title.newGame")}
-        </button>
         <button onClick={() => onPanel("book")}>{t("menu.book")}</button>
         <button onClick={() => onPanel("ranking")}>{t("menu.ranking")}</button>
         <button onClick={() => onPanel("legend")}>
           {t("menu.legend")} · {codexSize}/{FRAGMENT_COUNT}
         </button>
-        <button onClick={() => onPanel("controls")}>{t("title.controls")}</button>
-        <button onClick={() => onPanel("settings")}>{t("title.settings")}</button>
+        <button onClick={() => onPanel("controls")}>
+          {t("title.controls")}
+        </button>
+        <button onClick={() => onPanel("settings")}>
+          {t("title.settings")}
+        </button>
       </nav>
       <p className="hint">{t("menu.headphones")}</p>
       <p className="hint account">
