@@ -44,7 +44,7 @@ const es = {
   "menu.goal":
     "Sobrevive hasta las 6:00. Enciende las 3 fogatas con fósforos y kerosene para que la noche pase más rápido. Reúne los 7 fragmentos de la leyenda.",
   "menu.headphones": "🎧 Usa audífonos",
-  "menu.mobile": "⌨️ El Silbón se juega con teclado y mouse. Ábrelo en una computadora para jugar.",
+  "menu.mobile": "⌨️ El Silbón no se puede jugar en móvil: necesita teclado y mouse. Ábrelo en una computadora para jugar.",
   "menu.ranking": "Ranking",
   "menu.book": "Libro de los Muertos",
   "menu.playingAs": "Jugando como",
@@ -195,7 +195,7 @@ const en: Record<Key, string> = {
   "menu.goal":
     "Survive until 6:00 am. Light the 3 campfires with matches and kerosene to make the night pass faster. Find the 7 fragments of the legend.",
   "menu.headphones": "🎧 Use headphones",
-  "menu.mobile": "⌨️ El Silbón is played with keyboard and mouse. Open it on a computer to play.",
+  "menu.mobile": "⌨️ El Silbón can't be played on mobile: it needs a keyboard and mouse. Open it on a computer to play.",
   "menu.ranking": "Ranking",
   "menu.book": "Book of the Dead",
   "menu.playingAs": "Playing as",
