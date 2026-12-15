@@ -22,7 +22,7 @@ Es de noche en los llanos de Venezuela. Tienes que sobrevivir hasta las 6:00 mie
 | ![Tercera persona y perro guardián](docs/screenshots/third-person.png) | ![Tu leyenda escrita por IA](docs/screenshots/legend.png) |
 | ![Jump scare](docs/screenshots/jumpscare.png) | |
 
-**Objetivo:** llegar al amanecer. Empiezas con fósforos: busca kerosene y enciende **fogatas** (hay 6 en el llano). Junto al fuego estás a salvo, y un anillo en el suelo marca la zona segura. Con 3 fogatas encendidas se encienden las velas de la capilla y la noche pasa el doble de rápido. El objetivo actual siempre se ve en pantalla, y un minimapa muestra fogatas, casas y la capilla, pero nunca al Silbón ni los objetos.
+**Objetivo:** llegar al amanecer. Empiezas con fósforos: busca kerosene y enciende **fogatas** (hay 6 en el llano). Junto al fuego estás a salvo, y un anillo en el suelo marca la zona segura. Con 3 fogatas encendidas se encienden las velas de la capilla y la noche pasa el doble de rápido. Al alba suenan las **campanas de la capilla**: el Silbón sale a cazarte y tienes que correr hasta ella antes de que salga el sol. El tiempo que te queda depende de lo lejos que estés; si te agarra el amanecer junto a una fogata o escondido sobrevives, y en el llano abierto, no. El objetivo actual siempre se ve en pantalla, y un minimapa muestra fogatas, casas y la capilla, pero nunca al Silbón ni los objetos.
 
 **La leyenda real convertida en mecánicas:**
 - 🔊 **El silbido invertido**: el núcleo del juego. Audio espacial 3D con volumen invertido.

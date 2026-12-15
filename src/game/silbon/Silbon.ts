@@ -30,6 +30,8 @@ export interface SilbonContext {
   speedMultiplier: number; // grows as the night advances
   perception: number; // night difficulty: scales hearing and flashlight sight
   safeZones: Circle[]; // lit campfires / chapel: he cannot enter
+  hunting?: boolean; // the dawn race: he comes straight for you
+  maxSpeed?: number; // ...but never faster than this
 }
 
 /**
@@ -59,12 +61,21 @@ export class Silbon {
     this.freeze(dormantSeconds);
     this.retreat = null;
     this.mesh.rotation.x = 0;
+    this.mesh.visible = true;
     this.mouth.visible = false;
     for (const eye of this.eyes) {
       eye.scale.setScalar(1);
       (eye.material as THREE.MeshBasicMaterial).color.set(EYE_COLOR);
     }
     this.pickWanderTarget();
+  }
+
+  /** The dawn race: he wakes up and comes for you, starting from `from`. */
+  hunt(from: THREE.Vector3) {
+    this.mesh.position.set(from.x, 0, from.z);
+    this.clampToWorld();
+    this.dormantTime = 0;
+    this.state = "chase";
   }
 
   /** Stops him for a while (reading a fragment, hit by ají or the chaparro). */
@@ -140,7 +151,7 @@ export class Silbon {
     if (playerSafe) {
       if (this.state !== "wander") this.pickWanderTarget();
       this.state = "wander";
-    } else if (distance < CHASE_DISTANCE) {
+    } else if (ctx.hunting || distance < CHASE_DISTANCE) {
       this.state = "chase";
     } else if (perceived) {
       this.state = "stalk";
@@ -166,8 +177,9 @@ export class Silbon {
 
     toGoal.normalize();
     // Far away he glides back quickly, but always walking: he never pops up out of nowhere.
-    const speed = distance > FAR_DISTANCE && !playerSafe ? FAR_SPEED : SPEED[this.state];
-    this.mesh.position.addScaledVector(toGoal, speed * ctx.speedMultiplier * delta);
+    const base = distance > FAR_DISTANCE && !playerSafe ? FAR_SPEED : SPEED[this.state];
+    const speed = Math.min(base * ctx.speedMultiplier, ctx.maxSpeed ?? Infinity);
+    this.mesh.position.addScaledVector(toGoal, speed * delta);
     this.keepOutOf(ctx.safeZones, delta);
     this.mesh.rotation.y = Math.atan2(toGoal.x, toGoal.z);
     // Subtle floating sway, more agitated while chasing.
