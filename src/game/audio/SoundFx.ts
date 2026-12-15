@@ -96,6 +96,45 @@ export class SoundFx {
     }
   }
 
+  /** The chapel bells at dawn: a few heavy, ringing strikes from far away. */
+  bells(strikes = 6) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || ctx.state !== "running") return;
+    const far = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 2600 });
+    far.connect(this.master);
+    for (let i = 0; i < strikes; i++) {
+      const at = ctx.currentTime + i * 1.25;
+      const pitch = i % 2 ? 0.84 : 1; // two bells
+      // Bell partials (hum, prime, tierce, quint, nominal) decaying at different rates.
+      for (const [ratio, level, decay] of [[0.5, 0.25, 3.5], [1, 0.3, 2.6], [1.19, 0.18, 2], [1.5, 0.12, 1.6], [2, 0.1, 1.2]]) {
+        const osc = new OscillatorNode(ctx, { frequency: 330 * pitch * ratio });
+        const env = new GainNode(ctx, { gain: 0 });
+        env.gain.setValueAtTime(0, at);
+        env.gain.linearRampToValueAtTime(level, at + 0.01);
+        env.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+        osc.connect(env).connect(far);
+        osc.start(at);
+        osc.stop(at + decay);
+      }
+    }
+  }
+
+  /** One step wading through an estero. */
+  splash(volume = 0.5) {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || ctx.state !== "running") return;
+    const at = ctx.currentTime;
+    const src = new AudioBufferSourceNode(ctx, { buffer: noiseBuffer(ctx), playbackRate: 0.6 + Math.random() * 0.3 });
+    const band = new BiquadFilterNode(ctx, { type: "bandpass", frequency: 700 + Math.random() * 500, Q: 0.8 });
+    const env = new GainNode(ctx, { gain: 0 });
+    env.gain.setValueAtTime(0, at);
+    env.gain.linearRampToValueAtTime(volume * 0.5, at + 0.03);
+    env.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+    src.connect(band).connect(env).connect(this.master);
+    src.start(at);
+    src.stop(at + 0.35);
+  }
+
   /** Jump scare: a distorted, rising shriek of the whistle notes plus a noise burst. */
   scream() {
     const ctx = this.ctx;

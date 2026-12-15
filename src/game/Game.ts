@@ -44,6 +44,17 @@ const CODEX_KEY = "silbon.codex";
 
 const NIGHT_COLOR = new THREE.Color(0x121a30);
 const DAWN_COLOR = new THREE.Color(0x6a5a7a);
+// The dawn race: at RACE_AT of the night the chapel bells ring and you must run there.
+const RACE_AT = 0.9; // 04:48
+const RACE_MARGIN = 1.5; // time to reach the door running straight, times this...
+const RACE_EXTRA = 8; // ...plus this many seconds
+const RACE_SECONDS: [number, number] = [20, 100];
+const RACE_HEAD_START = 30; // he starts at most this far behind you
+const RACE_SILBON_SPEED = RUN_SPEED * 0.85; // close behind, but you can outrun him
+const DOOR_OPENS_WITHIN = 14; // the chapel door swings open as you approach
+const CANDLE_SECONDS = 0.35; // the finale: candles light up one by one...
+const FINALE_HOLD = 2.5; // ...then a moment of peace before the end screen
+const CHAPEL_BONUS = 1500;
 const BLOOD_NIGHT_COLOR = new THREE.Color(0x24131c); // final night: the blood moon tints the sky
 const SILENCE_SECONDS = 6; // final night: the llano goes quiet while he closes in...
 const SILENCE_COOLDOWN = 40; // ...not more often than this
@@ -139,6 +150,11 @@ export class Game {
   private silbon = new Silbon(WORLD_LIMIT);
   private apparition = new Apparition();
   private silenceLeft = 0;
+  /** The dawn race (seconds left until sunrise) and the finale inside the chapel. */
+  private race: { left: number; total: number } | null = null;
+  private finale: { time: number } | null = null;
+  private reachedChapel = false;
+  private wadeTimer = 0;
   private silenceCooldown = 0;
   private whistle = new WhistleAudio();
   private sound = new SoundFx();
@@ -291,6 +307,10 @@ export class Game {
     this.world.setBloodMoon(nightConfig(this.night).dread);
     this.updateSky();
     this.apparition.reset();
+    this.race = null;
+    this.finale = null;
+    this.reachedChapel = false;
+    this.wadeTimer = 0;
     this.silenceLeft = 0;
     this.silenceCooldown = SILENCE_COOLDOWN / 2;
     this.sound.setHush(false);
@@ -337,9 +357,17 @@ export class Game {
 
   private tick(delta: number) {
     this.survivedSeconds += delta;
-    const allFiresLit = this.world.chapelLit;
-    this.nightProgress = Math.min(1, this.nightProgress + (delta / nightConfig(this.night).seconds) * (allFiresLit ? 2 : 1));
+    if (this.race) {
+      // From the bells on, the clock is set by how far you were from the chapel.
+      this.race.left -= delta;
+      this.nightProgress = RACE_AT + (1 - RACE_AT) * (1 - Math.max(0, this.race.left) / this.race.total);
+    } else if (!this.finale) {
+      const rate = this.world.chapelLit ? 2 : 1;
+      this.nightProgress = Math.min(RACE_AT, this.nightProgress + (delta / nightConfig(this.night).seconds) * rate);
+      if (this.nightProgress >= RACE_AT) this.startRace();
+    }
     this.updateSky();
+    if (this.finale) return this.updateFinale(delta);
 
     const noise = this.hiddenIn ? "still" : this.move(delta);
     this.animateBody(delta);
@@ -360,12 +388,16 @@ export class Game {
       speedMultiplier: nightConfig(this.night).silbonSpeed * (1 + this.nightProgress * 0.3),
       perception: nightConfig(this.night).perception,
       safeZones,
+      hunting: !!this.race,
+      maxSpeed: this.race ? RACE_SILBON_SPEED : undefined,
     });
+    if (this.race) this.updateRace();
 
     // Inside a safe zone he can't touch you; while he backs away (ají, chaparro) he can't either.
     const playerSafe = safeZones.some((z) => Math.hypot(this.camera.position.x - z.x, this.camera.position.z - z.z) < z.r);
     this.updateDread(delta, playerSafe);
-    if (this.nightProgress >= 1) this.end(true);
+    if (this.finale) return;
+    if (this.nightProgress >= 1) this.dawn(playerSafe);
     else if (!this.hiddenIn && !playerSafe && !this.silbon.retreating && this.silbon.distanceTo(this.camera.position) < CATCH_DISTANCE) this.caught();
 
     if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
@@ -387,22 +419,31 @@ export class Game {
 
     // Stamina: drains while running; once empty you must recover 30% before running again.
     if (running) {
-      this.stamina = Math.max(0, this.stamina - delta / STAMINA_SECONDS);
+      // At dawn you run on fear alone: no stamina drain during the race to the chapel.
+      if (!this.race) this.stamina = Math.max(0, this.stamina - delta / STAMINA_SECONDS);
       if (this.stamina === 0) this.exhausted = true;
     } else {
       this.stamina = Math.min(1, this.stamina + STAMINA_REGEN_PER_SECOND * delta);
       if (this.exhausted && this.stamina > 0.3) this.exhausted = false;
     }
 
-    const speed = running ? RUN_SPEED : crouching ? CROUCH_SPEED : WALK_SPEED;
+    // Wading through an estero: slower, lower, and every step splashes.
+    const p = this.camera.position;
+    const depth = this.world.waterDepthAt(p.x, p.z);
+    const speed = (running ? RUN_SPEED : crouching ? CROUCH_SPEED : WALK_SPEED) * (1 - 0.45 * depth);
     const step = speed * delta;
+    if (moving && depth > 0.05 && (this.wadeTimer -= delta) <= 0) {
+      this.world.ripple(p.x, p.z);
+      this.sound.splash(running ? 0.8 : 0.5);
+      this.wadeTimer = running ? 0.3 : 0.5;
+    }
     const length = Math.hypot(forward, right) || 1; // diagonal movement is not faster
     this.controls.moveForward((forward / length) * step);
     this.controls.moveRight((right / length) * step);
 
-    const p = this.camera.position;
     this.world.resolveCollision(p, PLAYER_RADIUS);
-    p.y = THREE.MathUtils.lerp(p.y, crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT, Math.min(1, delta * 10));
+    const eye = (crouching ? CROUCH_EYE_HEIGHT : EYE_HEIGHT) - 0.35 * depth;
+    p.y = THREE.MathUtils.lerp(p.y, eye, Math.min(1, delta * 10));
 
     if (!moving) return "still";
     return running ? "run" : crouching ? "crouch" : "walk";
@@ -445,6 +486,66 @@ export class Game {
     this.flashlight.intensity = on ? 40 : 0;
     this.flashlightViewModel.visible = on;
     this.flashlightInHand.visible = on;
+  }
+
+  /**
+   * The bells ring: run to the chapel. Time until sunrise is set from how far you are from its
+   * door (running straight there, with a margin), so dawn never comes halfway nor makes you wait.
+   */
+  private startRace() {
+    const p = this.camera.position;
+    const door = this.world.chapel.doorPoint;
+    const distance = Math.hypot(p.x - door.x, p.z - door.z);
+    const [min, max] = RACE_SECONDS;
+    const seconds = THREE.MathUtils.clamp((distance / RUN_SPEED) * RACE_MARGIN + RACE_EXTRA, min, max);
+    this.race = { left: seconds, total: seconds };
+    this.sound.bells();
+    this.say(t("msg.bells"), 6);
+    this.showMinimap = true; // the chapel stays on the map during the race
+    this.mapLeft = seconds + 5;
+    this.apparition.vanish();
+    this.silenceLeft = 0;
+    this.sound.setHush(false);
+    // He comes for you, from behind, close enough to be seen.
+    if (!this.silbon.retreating && this.silbon.distanceTo(p) > RACE_HEAD_START) {
+      const away = new THREE.Vector3(p.x - door.x, 0, p.z - door.z).normalize();
+      this.silbon.hunt(new THREE.Vector3(p.x, 0, p.z).addScaledVector(away, RACE_HEAD_START));
+    } else this.silbon.hunt(this.silbon.mesh.position);
+  }
+
+  private updateRace() {
+    const p = this.camera.position;
+    const chapel = this.world.chapel;
+    if (Math.hypot(p.x - chapel.doorPoint.x, p.z - chapel.doorPoint.z) < DOOR_OPENS_WITHIN) chapel.openDoor();
+    if (chapel.contains(p)) this.startFinale();
+  }
+
+  /** Inside the chapel: the door closes behind you, the candles light up, the sun rises. */
+  private startFinale() {
+    this.race = null;
+    this.finale = { time: 0 };
+    this.reachedChapel = true;
+    this.world.chapel.closeDoor();
+    this.silbon.freeze(Infinity);
+    this.silbon.mesh.visible = false;
+    this.sound.bells(3);
+    this.say(t("msg.chapelSafe"), 6);
+  }
+
+  private updateFinale(delta: number) {
+    const finale = this.finale!;
+    finale.time += delta;
+    this.nightProgress = Math.min(1, this.nightProgress + delta / 5);
+    this.world.chapel.lightCandles(Math.floor(finale.time / CANDLE_SECONDS));
+    this.animateBody(delta);
+    if (this.messageTimer > 0 && (this.messageTimer -= delta) <= 0) this.message = null;
+    if (finale.time > this.world.chapel.candleCount * CANDLE_SECONDS + FINALE_HOLD) this.end(true);
+  }
+
+  /** Sunrise caught you outside the chapel: safe only by a fire or hidden; in the open, he takes you. */
+  private dawn(playerSafe: boolean) {
+    if (this.hiddenIn || playerSafe) this.end(true);
+    else this.die();
   }
 
   /**
@@ -711,7 +812,8 @@ export class Game {
         this.inventory.bones * 50 +
         fires * 150 +
         (won ? 1000 : 0) +
-        (won && allFragments ? 2000 : 0)) *
+        (won && allFragments ? 2000 : 0) +
+        (this.reachedChapel ? CHAPEL_BONUS : 0)) *
         nightConfig(this.night).scoreFactor,
     );
 
@@ -784,6 +886,8 @@ export class Game {
 
   /** What the player should do next (always visible in the HUD). */
   private objective(): string {
+    if (this.finale) return t("obj.saved");
+    if (this.race) return t("obj.race", { s: Math.max(0, Math.ceil(this.race.left)) });
     if (this.world.chapelLit) return t("obj.dawn");
     const lit = this.firesThisNight.size;
     const next = this.inventory.kerosene > 0 ? t("obj.goToFire") : t("obj.findKerosene");

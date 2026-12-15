@@ -8,9 +8,39 @@ import {
   createTermiteMoundGeometry,
 } from "./Vegetation";
 import { CAMPFIRE_SAFE_RADIUS, Campfire } from "./Campfire";
+import { type Box, Chapel } from "./Chapel";
 import { DOG_ALERT_DISTANCE, DOG_BARK_SECONDS, House, createDog } from "./House";
 
 export const WORLD_SIZE = 300;
+const RIPPLE_SECONDS = 1.6;
+const RIPPLE_GEOMETRY = new THREE.RingGeometry(0.85, 1, 32);
+const RIPPLE_MATERIAL = new THREE.MeshBasicMaterial({ color: 0xb8c8e8, transparent: true, opacity: 0.35, depthWrite: false });
+
+/**
+ * Still water that isn't flat: small waves bend the surface normal, so the moon's glints
+ * slide and shimmer across the esteros.
+ */
+function addRipples(material: THREE.MeshPhongMaterial, time: { value: number }) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.waterTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vWaterXZ;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvWaterXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vWaterXZ;\nuniform float waterTime;")
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        vec2 w = vWaterXZ;
+        float t = waterTime;
+        vec2 slope = vec2(
+          cos(w.x * 1.3 + t * 1.1) * 1.3 + cos((w.x + w.y) * 2.1 + t * 1.7) * 0.9,
+          cos(w.y * 1.7 - t * 0.9) * 1.7 + cos((w.x + w.y) * 2.1 + t * 1.7) * 0.9
+        ) * 0.05;
+        normal = normalize(normal + (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);`,
+      );
+  };
+}
 const MOON_COLOR = 0xbdb9a8;
 const MOON_LIGHT = 0x9fb4ff;
 const SKY_LIGHT = 0x5a6c9c;
@@ -47,12 +77,6 @@ const FENCES: [number, number, number, number][] = [
   [90, -20, 95, -130],
 ];
 
-interface Box {
-  minX: number;
-  maxX: number;
-  minZ: number;
-  maxZ: number;
-}
 
 /**
  * The llano map: fixed landmarks (chapel, houses, campfires) so players can orient,
@@ -62,7 +86,8 @@ export type PlaceId = "chapel" | "house" | "campfire" | "plain";
 
 export class World {
   readonly campfires: Campfire[] = [];
-  readonly chapelPosition = new THREE.Vector3(0, 0, -110);
+  readonly chapel = new Chapel(new THREE.Vector3(0, 0, -110));
+  readonly chapelPosition = this.chapel.position;
   readonly houses = [
     new House(new THREE.Vector3(-70, 0, 26), true),
     new House(new THREE.Vector3(80, 0, 50), false),
@@ -71,18 +96,49 @@ export class World {
     new House(new THREE.Vector3(-20, 0, 100), true),
     new House(new THREE.Vector3(110, 0, -105), false),
   ];
-  chapelLit = false;
   private circles: Circle[] = [];
   private boxes: Box[] = [];
-  private chapelLight = new THREE.PointLight(0xffd27a, 0, 30, 1.5);
   private skyLight!: THREE.HemisphereLight;
   private moonLight!: THREE.DirectionalLight;
   private moonDisc!: THREE.Mesh;
-  private chapelWindows = new THREE.MeshBasicMaterial({ color: 0x0a0806 });
+  /** Rings spreading on the water where the player wades. */
+  private ripples: { mesh: THREE.Mesh; age: number }[] = [];
+  private lastTime = 0;
   private fireflies!: THREE.Points;
   private fireflyBase: Float32Array = new Float32Array();
   /** Shared clock for the wind shaders (grass, reeds, leaves). */
   private windTime = { value: 0 };
+
+  get chapelLit() {
+    return this.chapel.lit;
+  }
+
+  /** How deep in an estero the point is: 0 on dry land, 1 in the middle. */
+  waterDepthAt(x: number, z: number) {
+    return waterDepth(x, z);
+  }
+
+  /** A ring spreading on the water (wading). */
+  ripple(x: number, z: number) {
+    const mesh = new THREE.Mesh(RIPPLE_GEOMETRY, RIPPLE_MATERIAL.clone());
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.05, z);
+    this.scene.add(mesh);
+    this.ripples.push({ mesh, age: 0 });
+  }
+
+  private updateRipples(delta: number) {
+    for (const r of this.ripples) {
+      r.age += delta;
+      r.mesh.scale.setScalar(0.4 + r.age * 1.6);
+      (r.mesh.material as THREE.MeshBasicMaterial).opacity = 0.35 * Math.max(0, 1 - r.age / RIPPLE_SECONDS);
+    }
+    for (const r of this.ripples.filter((r) => r.age >= RIPPLE_SECONDS)) {
+      this.scene.remove(r.mesh);
+      (r.mesh.material as THREE.Material).dispose();
+    }
+    this.ripples = this.ripples.filter((r) => r.age < RIPPLE_SECONDS);
+  }
 
   constructor(private scene: THREE.Scene) {
     this.buildSkyAndGround();
@@ -114,9 +170,7 @@ export class World {
 
   /** Called when the 3 campfires are lit: the chapel candles light up and it becomes a refuge. */
   lightChapel() {
-    this.chapelLit = true;
-    this.chapelLight.intensity = 30;
-    this.chapelWindows.color.set(0xffc060);
+    this.chapel.light();
   }
 
   /** Every night starts with all campfires and the chapel unlit. */
@@ -131,9 +185,7 @@ export class World {
 
   resetNight() {
     this.campfires.forEach((f) => f.extinguish());
-    this.chapelLit = false;
-    this.chapelLight.intensity = 0;
-    this.chapelWindows.color.set(0x0a0806);
+    this.chapel.reset();
     this.houses.forEach((h) => {
       if (h.doorMesh) h.doorMesh.visible = true;
       h.dogStamina = DOG_BARK_SECONDS;
@@ -185,7 +237,10 @@ export class World {
       h.dog.position.y = h.barking ? Math.abs(Math.sin(time * 9)) * 0.15 : 0;
       h.dog.rotation.z = h.hasDog && !h.dogAwake ? Math.PI / 2.2 : 0;
     }
-    if (this.chapelLit) this.chapelLight.intensity = 30 * (0.9 + Math.sin(time * 5) * 0.1);
+    const delta = Math.min(time - this.lastTime, 0.1);
+    this.lastTime = time;
+    this.chapel.update(time, delta);
+    this.updateRipples(delta);
 
     // Fireflies drift slowly and pulse together.
     const pos = this.fireflies.geometry.attributes.position as THREE.BufferAttribute;
@@ -214,7 +269,7 @@ export class World {
         p.z = c.z + (dz / d) * min;
       }
     }
-    for (const b of this.boxes) {
+    for (const b of [...this.boxes, ...this.chapel.colliders]) {
       const cx = THREE.MathUtils.clamp(p.x, b.minX, b.maxX);
       const cz = THREE.MathUtils.clamp(p.z, b.minZ, b.maxZ);
       const dx = p.x - cx;
@@ -237,7 +292,7 @@ export class World {
   isFree(x: number, z: number, margin: number) {
     if (this.circles.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + margin)) return false;
     if (WATERS.some((w) => Math.hypot(x - w.x, z - w.z) < w.r + margin)) return false;
-    return !this.boxes.some(
+    return ![...this.boxes, ...this.chapel.boxes].some(
       (b) => x > b.minX - margin && x < b.maxX + margin && z > b.minZ - margin && z < b.maxZ + margin,
     );
   }
@@ -305,7 +360,9 @@ export class World {
       const x = pos.getX(i);
       const z = -pos.getY(i);
       const water = waterDepth(x, z);
-      pos.setZ(i, water > 0 ? -0.15 * water : Math.random() * 0.25 + Math.sin(x * 0.05) * Math.cos(z * 0.04) * 0.15);
+      const underChapel = Math.abs(x - this.chapel.position.x) < 5 && Math.abs(z - this.chapel.position.z) < 9;
+      const height = Math.random() * 0.25 + Math.sin(x * 0.05) * Math.cos(z * 0.04) * 0.15;
+      pos.setZ(i, water > 0 ? -0.15 * water : underChapel ? -0.05 : height); // the chapel floor stays clean
       const patch = Math.sin(x * 0.07) * Math.cos(z * 0.09) + Math.sin(x * 0.023 + z * 0.031) * 0.6;
       const c = green.clone().lerp(patch > 0 ? dry : dark, Math.min(1, Math.abs(patch) * 0.6) + Math.random() * 0.12);
       const road = trailDistance(x, z);
@@ -353,7 +410,15 @@ export class World {
   /** Esteros: dark still water that catches the moon, ringed by reeds. */
   private buildWaters() {
     // Glossy and a touch bluer than the ground, so the esteros read as water under the moon.
-    const water = new THREE.MeshPhongMaterial({ color: 0x0a121c, emissive: 0x0e1a28, specular: 0x9fb4ff, shininess: 90 });
+    const water = new THREE.MeshPhongMaterial({
+      color: 0x0a121c,
+      emissive: 0x0e1a28,
+      specular: 0xc8d4ff,
+      shininess: 120,
+      transparent: true,
+      opacity: 0.92,
+    });
+    addRipples(water, this.windTime);
     const reedMaterial = new THREE.MeshLambertMaterial({ color: 0x2f4a22 });
     addWind(reedMaterial, this.windTime, 0.06);
     const reedGeometry = new THREE.CylinderGeometry(0.015, 0.03, 1.8, 4);
@@ -521,43 +586,7 @@ export class World {
   }
 
   private buildChapel() {
-    const p = this.chapelPosition;
-    const chapel = new THREE.Group();
-    chapel.position.copy(p);
-    const wall = new THREE.MeshLambertMaterial({ color: 0xb9b2a0, flatShading: true });
-    const roof = new THREE.MeshLambertMaterial({ color: 0x6b3a2a, flatShading: true });
-    const dark = new THREE.MeshBasicMaterial({ color: 0x050505 });
-
-    const body = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 11), wall);
-    body.position.y = 2.5;
-    const top = new THREE.Mesh(new THREE.CylinderGeometry(0, 6, 3, 4, 1), roof);
-    top.rotation.y = Math.PI / 4;
-    top.scale.set(1, 1, 1.4);
-    top.position.y = 6.5;
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.6, 9, 2.6), wall);
-    tower.position.set(0, 4.5, 6.2);
-    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.6, 0.2), wall);
-    crossV.position.set(0, 10, 6.2);
-    const crossH = new THREE.Mesh(new THREE.BoxGeometry(1, 0.2, 0.2), wall);
-    crossH.position.set(0, 10.3, 6.2);
-    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 3), dark);
-    door.position.set(0, 1.5, 7.52);
-    this.chapelLight.position.set(0, 2.5, 9);
-    chapel.add(body, top, tower, crossV, crossH, door, this.chapelLight);
-    // Arched windows along both sides and in the bell tower (they glow when the candles are lit).
-    for (const side of [-1, 1]) {
-      for (const z of [-3, 0, 3]) {
-        const window = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.6), this.chapelWindows);
-        window.position.set(4.01 * side, 2.8, z);
-        window.rotation.y = (Math.PI / 2) * side;
-        chapel.add(window);
-      }
-    }
-    const bell = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.4), this.chapelWindows);
-    bell.position.set(0, 7.4, 7.52);
-    chapel.add(bell);
-    this.scene.add(chapel);
-    this.boxes.push({ minX: p.x - 4, maxX: p.x + 4, minZ: p.z - 5.5, maxZ: p.z + 7.5 });
+    this.scene.add(this.chapel.group);
   }
 
   /** Bahareque house: earth walls on a wooden frame, gabled palm-thatch roof, porch and a window. */
